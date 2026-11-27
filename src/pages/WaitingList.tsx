@@ -15,15 +15,20 @@ import {
 import { useNavigate } from 'react-router-dom';
 import { useHospital } from '../context/HospitalContext';
 import { useAuth } from '../context/AuthContext';
+import { AccessDeniedPanel } from '../components/common/LuxeMedicalArtwork';
 import { AcuityLevel, WardType } from '../types/hospital';
 
 export const WaitingList: React.FC = () => {
-  const { waitingQueue, registerPatient, getRecommendedBedsForPatient } = useHospital();
-  const { hasPermission } = useAuth();
+  const { waitingQueue, wards, registerPatient, getRecommendedBedsForPatient } =
+    useHospital();
+  const { currentUser, hasPermission, isWardAssigned } = useAuth();
   const navigate = useNavigate();
 
   const canAllocate = hasPermission('allocate_beds');
-  const canCreate = hasPermission('manage_patients') || hasPermission('create_admissions');
+  const canCreate =
+    hasPermission('manage_patients') || hasPermission('create_admissions');
+  const canAccessWaiting = canAllocate || canCreate;
+  const isAdmin = currentUser?.role === 'Administrator';
 
   const [search, setSearch] = useState('');
   const [acuityFilter, setAcuityFilter] = useState<'ALL' | AcuityLevel>('ALL');
@@ -43,8 +48,21 @@ export const WaitingList: React.FC = () => {
   const [attendingPhysician, setAttendingPhysician] = useState('Dr. Helena Vance');
   const [contactPhone, setContactPhone] = useState('+1 (555) 790-2210');
 
+  const assignedWardTypes = useMemo(() => {
+    return new Set(
+      wards.filter((w) => isWardAssigned(w.id)).map((w) => w.type)
+    );
+  }, [wards, isWardAssigned]);
+
+  const scopedQueue = useMemo(() => {
+    if (isAdmin) return waitingQueue;
+    return waitingQueue.filter((item) =>
+      assignedWardTypes.has(item.requiredWardType)
+    );
+  }, [isAdmin, waitingQueue, assignedWardTypes]);
+
   const filteredQueue = useMemo(() => {
-    return waitingQueue
+    return scopedQueue
       .filter((item) => {
         if (acuityFilter !== 'ALL' && item.acuity !== acuityFilter) return false;
         if (wardFilter !== 'ALL' && item.requiredWardType !== wardFilter) return false;
@@ -60,11 +78,11 @@ export const WaitingList: React.FC = () => {
         return true;
       })
       .sort((a, b) => b.priorityScore - a.priorityScore);
-  }, [waitingQueue, acuityFilter, wardFilter, search]);
+  }, [scopedQueue, acuityFilter, wardFilter, search]);
 
-  const criticalCount = waitingQueue.filter((w) => w.acuity === 'Critical').length;
-  const highCount = waitingQueue.filter((w) => w.acuity === 'High').length;
-  const ventRequiredCount = waitingQueue.filter((w) => w.needsVentilator).length;
+  const criticalCount = scopedQueue.filter((w) => w.acuity === 'Critical').length;
+  const highCount = scopedQueue.filter((w) => w.acuity === 'High').length;
+  const ventRequiredCount = scopedQueue.filter((w) => w.needsVentilator).length;
 
   const handleQuickEnqueue = (e: React.FormEvent) => {
     e.preventDefault();
@@ -108,6 +126,12 @@ export const WaitingList: React.FC = () => {
         return 'bg-[#F4F7FC] text-[#5A6582] border-[#D5E0F2]';
     }
   };
+
+  if (!canAccessWaiting) {
+    return (
+      <AccessDeniedPanel requiredRoleLabel="Admission Staff or Administrator" />
+    );
+  }
 
   return (
     <div className="space-y-6">
@@ -156,7 +180,7 @@ export const WaitingList: React.FC = () => {
           </div>
           <div className="mt-1 flex items-baseline justify-between">
             <span className="text-2xl font-bold font-display text-[#252D43]">
-              {waitingQueue.length}
+              {scopedQueue.length}
             </span>
             <span className="text-[11px] font-semibold text-[#4169E1]">
               Ranked by Priority

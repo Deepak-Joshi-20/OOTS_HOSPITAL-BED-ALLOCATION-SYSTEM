@@ -15,7 +15,7 @@ import { PermissionKey, StaffRole } from '../types/hospital';
 
 const ALL_PERMISSIONS: { key: PermissionKey; label: string }[] = [
   { key: 'manage_staff', label: 'Manage Staff & RBAC' },
-  { key: 'manage_wards', label: 'Manage Wards & Beds' },
+  { key: 'manage_wards', label: 'Manage Wards & Depts' },
   { key: 'manage_settings', label: 'System Configuration' },
   { key: 'view_audit_logs', label: 'View Audit Logs' },
   { key: 'manage_patients', label: 'Register & Edit Patients' },
@@ -23,6 +23,10 @@ const ALL_PERMISSIONS: { key: PermissionKey; label: string }[] = [
   { key: 'allocate_beds', label: 'Smart Bed Allocation' },
   { key: 'manage_discharges', label: 'Execute Discharges' },
   { key: 'update_bed_status', label: 'Update Bed Status' },
+  { key: 'manage_equipment', label: 'Manage Equipment' },
+  { key: 'manage_appointments', label: 'Manage Appointments' },
+  { key: 'manage_doctors', label: 'Manage Doctors' },
+  { key: 'manage_billing', label: 'Manage Billing' },
   { key: 'view_analytics', label: 'View Clinical Analytics' },
 ];
 
@@ -35,8 +39,9 @@ export const StaffManagement: React.FC = () => {
     updateStaffRole,
     toggleStaffActive,
     toggleStaffPermission,
+    toggleStaffWardAssignment,
   } = useAuth();
-  const { addAuditLog } = useHospital();
+  const { wards, addAuditLog } = useHospital();
 
   const canManageStaff = hasPermission('manage_staff');
 
@@ -46,6 +51,13 @@ export const StaffManagement: React.FC = () => {
   const [role, setRole] = useState<StaffRole>('Admission Staff');
   const [department, setDepartment] = useState('Central Patient Placement');
   const [title, setTitle] = useState('Admissions Coordinator');
+  const [assignedShift, setAssignedShift] = useState('Day Shift (07:00 – 19:00)');
+  const [inviteWardIds, setInviteWardIds] = useState<string[]>([
+    'WRD-ICU',
+    'WRD-CARD',
+    'WRD-SURG',
+    'WRD-GEN',
+  ]);
   const [tempPassword, setTempPassword] = useState('Hospital@2026');
   const [inviteError, setInviteError] = useState<string | null>(null);
   const [bannerMessage, setBannerMessage] = useState<string | null>(null);
@@ -64,6 +76,8 @@ export const StaffManagement: React.FC = () => {
       department,
       title,
       tempPassword,
+      assignedWardIds: role === 'Administrator' ? wards.map((w) => w.id) : inviteWardIds,
+      assignedShift,
     });
     if (!res.success) {
       setInviteError(res.error || 'Could not create staff account.');
@@ -72,7 +86,9 @@ export const StaffManagement: React.FC = () => {
 
     addAuditLog(
       'StaffAdmin',
-      `Invited new hospital staff member ${name} (${email}) with role [${role}].`,
+      `Invited new hospital staff member ${name} (${email}) with role [${role}] and ${
+        role === 'Administrator' ? 'all' : inviteWardIds.length
+      } assigned ward(s).`,
       'Elevated'
     );
     setBannerMessage(
@@ -162,11 +178,19 @@ export const StaffManagement: React.FC = () => {
                         </span>
                       )}
                     </div>
-                    <div className="text-xs text-[#5A6582] flex items-center gap-1.5 mt-0.5">
+                    <div className="text-xs text-[#5A6582] flex flex-wrap items-center gap-1.5 mt-0.5">
                       <Mail className="h-3 w-3 text-[#7F8CA8]" />
                       <span>{staff.email}</span>
                       <span>•</span>
                       <span>{staff.department}</span>
+                      {staff.assignedShift && (
+                        <>
+                          <span>•</span>
+                          <span className="font-mono text-[11px] text-[#4169E1]">
+                            {staff.assignedShift}
+                          </span>
+                        </>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -212,6 +236,55 @@ export const StaffManagement: React.FC = () => {
                       {staff.active ? 'Deactivate' : 'Activate'}
                     </button>
                   )}
+                </div>
+              </div>
+
+              {/* Assigned Wards Scope Matrix */}
+              <div className="mt-4 pb-4 border-b border-[#E9EFF8]">
+                <div className="flex items-center justify-between text-[11px] text-[#6E7A99] mb-2">
+                  <span className="font-bold uppercase tracking-wider">
+                    Assigned Hospital Wards / Duty Wings
+                  </span>
+                  <span className="font-mono">
+                    {staff.role === 'Administrator'
+                      ? 'All 6 Wings (Executive)'
+                      : `${staff.assignedWardIds.length} / ${wards.length} Assigned`}
+                  </span>
+                </div>
+
+                <div className="flex flex-wrap gap-1.5">
+                  {wards.map((ward) => {
+                    const isAssigned =
+                      staff.role === 'Administrator' ||
+                      staff.assignedWardIds.includes(ward.id);
+                    const locked = staff.role === 'Administrator';
+                    return (
+                      <button
+                        key={ward.id}
+                        type="button"
+                        disabled={locked}
+                        onClick={() => {
+                          toggleStaffWardAssignment(staff.id, ward.id);
+                          addAuditLog(
+                            'StaffAdmin',
+                            `${
+                              isAssigned ? 'Unassigned' : 'Assigned'
+                            } ${ward.name} for ${staff.name}.`,
+                            'Elevated'
+                          );
+                        }}
+                        className={`rounded-xl px-2.5 py-1 text-[11px] font-semibold border transition-all ${
+                          locked ? 'cursor-default' : 'cursor-pointer'
+                        } ${
+                          isAssigned
+                            ? 'bg-[#E8E4FF] border-[#8975D5]/60 text-[#202B52]'
+                            : 'bg-[#F8FAFE] border-[#E9EFF8] text-[#7F8CA8] hover:border-[#D5E0F2]'
+                        }`}
+                      >
+                        {ward.name}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 
@@ -317,7 +390,28 @@ export const StaffManagement: React.FC = () => {
                   </label>
                   <select
                     value={role}
-                    onChange={(e) => setRole(e.target.value as StaffRole)}
+                    onChange={(e) => {
+                      const nextRole = e.target.value as StaffRole;
+                      setRole(nextRole);
+                      if (nextRole === 'Ward Staff') {
+                        setInviteWardIds(['WRD-ICU']);
+                        setDepartment('Intensive Care Unit (ICU)');
+                        setTitle('Charge Nurse');
+                      } else if (nextRole === 'Admission Staff') {
+                        setInviteWardIds([
+                          'WRD-ICU',
+                          'WRD-CARD',
+                          'WRD-SURG',
+                          'WRD-GEN',
+                        ]);
+                        setDepartment('Patient Intake & Triage Desk');
+                        setTitle('Admissions Coordinator');
+                      } else {
+                        setInviteWardIds(wards.map((w) => w.id));
+                        setDepartment('Hospital Executive Operations');
+                        setTitle('Operations Administrator');
+                      }
+                    }}
                     className="w-full rounded-xl bg-[#F4F7FC] border border-[#D5E0F2] px-3 py-2 text-xs font-semibold text-[#252D43]"
                   >
                     <option value="Administrator">Administrator</option>
@@ -352,17 +446,62 @@ export const StaffManagement: React.FC = () => {
                 </div>
                 <div>
                   <label className="block text-[11px] font-bold uppercase text-[#5A6582] mb-1">
-                    Initial Password
+                    Assigned Shift
                   </label>
-                  <div className="relative">
-                    <Lock className="h-3.5 w-3.5 text-[#7F8CA8] absolute left-3 top-1/2 -translate-y-1/2" />
-                    <input
-                      type="text"
-                      value={tempPassword}
-                      onChange={(e) => setTempPassword(e.target.value)}
-                      className="w-full rounded-xl bg-[#F4F7FC] border border-[#D5E0F2] pl-8 pr-3 py-2 text-xs font-mono text-[#252D43]"
-                    />
+                  <input
+                    type="text"
+                    value={assignedShift}
+                    onChange={(e) => setAssignedShift(e.target.value)}
+                    className="w-full rounded-xl bg-[#F4F7FC] border border-[#D5E0F2] px-3 py-2 text-xs text-[#252D43]"
+                  />
+                </div>
+              </div>
+
+              {role !== 'Administrator' && (
+                <div>
+                  <label className="block text-[11px] font-bold uppercase text-[#5A6582] mb-1.5">
+                    Assign Specific Wards
+                  </label>
+                  <div className="flex flex-wrap gap-1.5">
+                    {wards.map((w) => {
+                      const active = inviteWardIds.includes(w.id);
+                      return (
+                        <button
+                          key={w.id}
+                          type="button"
+                          onClick={() =>
+                            setInviteWardIds((prev) =>
+                              prev.includes(w.id)
+                                ? prev.filter((id) => id !== w.id)
+                                : [...prev, w.id]
+                            )
+                          }
+                          className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold border cursor-pointer ${
+                            active
+                              ? 'bg-[#4169E1] border-[#4169E1] text-white'
+                              : 'bg-[#F4F7FC] border-[#D5E0F2] text-[#5A6582]'
+                          }`}
+                        >
+                          {w.name}
+                        </button>
+                      );
+                    })}
                   </div>
+                </div>
+              )}
+
+              <div>
+                <label className="block text-[11px] font-bold uppercase text-[#5A6582] mb-1">
+                  Initial Password
+                </label>
+                <div className="relative">
+                  <Lock className="h-3.5 w-3.5 text-[#7F8CA8] absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={tempPassword}
+                    onChange={(e) => setTempPassword(e.target.value)}
+                    className="w-full rounded-xl bg-[#F4F7FC] border border-[#D5E0F2] pl-8 pr-3 py-2 text-xs font-mono text-[#252D43]"
+                  />
                 </div>
               </div>
 

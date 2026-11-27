@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { useHospital } from '../context/HospitalContext';
 import { useAuth } from '../context/AuthContext';
+import { AccessDeniedPanel } from '../components/common/LuxeMedicalArtwork';
 import { BedStatus, HospitalBed } from '../types/hospital';
 
 export const BedManagement: React.FC = () => {
@@ -21,7 +22,13 @@ export const BedManagement: React.FC = () => {
     allocateBedToPatient,
     addNewBed,
   } = useHospital();
-  const { hasPermission } = useAuth();
+  const { currentUser, hasPermission, isWardAssigned } = useAuth();
+
+  const canViewBeds =
+    hasPermission('allocate_beds') ||
+    hasPermission('update_bed_status') ||
+    hasPermission('manage_wards');
+  const isAdmin = currentUser?.role === 'Administrator';
 
   const [selectedWardId, setSelectedWardId] = useState<string>('ALL');
   const [statusFilter, setStatusFilter] = useState<'ALL' | BedStatus>('ALL');
@@ -34,15 +41,25 @@ export const BedManagement: React.FC = () => {
   const [newHasTele, setNewHasTele] = useState(true);
   const [newHasIso, setNewHasIso] = useState(false);
 
+  const scopedWards = useMemo(
+    () => wards.filter((w) => isWardAssigned(w.id)),
+    [wards, isWardAssigned]
+  );
+
+  const scopedBeds = useMemo(
+    () => beds.filter((b) => isWardAssigned(b.wardId)),
+    [beds, isWardAssigned]
+  );
+
   const filteredBeds = useMemo(() => {
-    return beds.filter((b) => {
+    return scopedBeds.filter((b) => {
       const matchesWard =
         selectedWardId === 'ALL' || b.wardId === selectedWardId;
       const matchesStatus =
         statusFilter === 'ALL' || b.status === statusFilter;
       return matchesWard && matchesStatus;
     });
-  }, [beds, selectedWardId, statusFilter]);
+  }, [scopedBeds, selectedWardId, statusFilter]);
 
   const handleCreateBed = (e: React.FormEvent) => {
     e.preventDefault();
@@ -57,16 +74,26 @@ export const BedManagement: React.FC = () => {
     setAddModalOpen(false);
   };
 
+  if (!canViewBeds) {
+    return <AccessDeniedPanel requiredRoleLabel="Clinical or Ward Staff" />;
+  }
+
   return (
     <div className="space-y-6">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-3xl bg-gradient-to-r from-[#111A35] via-[#202B52] to-[#111A35] text-white p-6 shadow-md">
         <div>
           <h1 className="text-xl sm:text-2xl font-bold font-display">
-            Interactive Hospital Bed Grid
+            {isAdmin
+              ? 'Interactive Hospital Bed Grid'
+              : 'Assigned Ward Bed Grid'}
           </h1>
           <p className="text-xs sm:text-sm text-[#DCE6FA] mt-1 font-medium">
-            Monitor real-time bed occupancy, ventilator readiness, sanitization turnover, and direct patient assignment.
+            {isAdmin
+              ? 'Monitor real-time bed occupancy, ventilator readiness, sanitization turnover, and direct patient assignment.'
+              : `Assigned Scope: ${scopedWards
+                  .map((w) => w.name)
+                  .join(', ')} · ${currentUser?.assignedShift || 'Active Shift'}`}
           </p>
         </div>
 
@@ -92,9 +119,9 @@ export const BedManagement: React.FC = () => {
                 : 'bg-[#E9EFF8] text-[#252D43] hover:bg-[#E8E4FF]'
             }`}
           >
-            All Wards ({beds.length})
+            {isAdmin ? 'All Wards' : 'All Assigned'} ({scopedBeds.length})
           </button>
-          {wards.map((w) => (
+          {scopedWards.map((w) => (
             <button
               key={w.id}
               onClick={() => setSelectedWardId(w.id)}

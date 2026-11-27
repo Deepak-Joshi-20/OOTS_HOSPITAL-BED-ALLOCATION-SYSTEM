@@ -8,10 +8,11 @@ import {
   computePasswordDigest,
   INITIAL_STAFF_ACCOUNTS,
   ROLE_DEFAULT_PERMISSIONS,
+  ROLE_DEFAULT_WARDS,
 } from '../services/hospitalDemoData';
 
-const STAFF_STORAGE_KEY = 'luxe_medical_staff_accounts_v1';
-const SESSION_STORAGE_KEY = 'luxe_medical_active_session_v1';
+const STAFF_STORAGE_KEY = 'blossom_care_staff_accounts_v2';
+const SESSION_STORAGE_KEY = 'blossom_care_active_session_v2';
 
 interface AuthSessionToken {
   staffId: string;
@@ -38,6 +39,8 @@ interface AuthContextType {
     newPassword: string
   ) => { success: boolean; message: string };
   hasPermission: (permission: PermissionKey) => boolean;
+  isWardAssigned: (wardId?: string) => boolean;
+  assignedWardIds: string[];
   // Admin Staff Management
   inviteStaff: (input: {
     name: string;
@@ -46,13 +49,29 @@ interface AuthContextType {
     department: string;
     title: string;
     tempPassword: string;
+    assignedWardIds?: string[];
+    assignedShift?: string;
   }) => { success: boolean; error?: string };
   updateStaffRole: (staffId: string, newRole: StaffRole) => void;
   toggleStaffActive: (staffId: string) => void;
   toggleStaffPermission: (staffId: string, permission: PermissionKey) => void;
+  toggleStaffWardAssignment: (staffId: string, wardId: string) => void;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
+
+function normalizeStaffAccount(account: StaffAccount): StaffAccount {
+  return {
+    ...account,
+    assignedWardIds:
+      Array.isArray(account.assignedWardIds) && account.assignedWardIds.length > 0
+        ? account.assignedWardIds
+        : [...ROLE_DEFAULT_WARDS[account.role]],
+    permissions: Array.isArray(account.permissions)
+      ? account.permissions
+      : [...ROLE_DEFAULT_PERMISSIONS[account.role]],
+  };
+}
 
 function loadStaffAccounts(): StaffAccount[] {
   try {
@@ -60,7 +79,7 @@ function loadStaffAccounts(): StaffAccount[] {
     if (raw) {
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed) && parsed.length > 0) {
-        return parsed;
+        return parsed.map((s) => normalizeStaffAccount(s as StaffAccount));
       }
     }
   } catch (e) {
@@ -186,7 +205,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         INITIAL_STAFF_ACCOUNTS.find((s) => s.role === role)!;
 
       const updated: StaffAccount = {
-        ...demoAccount,
+        ...normalizeStaffAccount(demoAccount),
         active: true,
         lastLogin: new Date().toISOString(),
       };
@@ -253,6 +272,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     [currentUser]
   );
 
+  const isWardAssigned = useCallback(
+    (wardId?: string): boolean => {
+      if (!currentUser || !currentUser.active) return false;
+      if (currentUser.role === 'Administrator') return true;
+      if (!wardId) return false;
+      return currentUser.assignedWardIds.includes(wardId);
+    },
+    [currentUser]
+  );
+
+  const assignedWardIds = currentUser?.assignedWardIds || [];
+
   const inviteStaff = useCallback(
     (input: {
       name: string;
@@ -261,6 +292,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       department: string;
       title: string;
       tempPassword: string;
+      assignedWardIds?: string[];
+      assignedShift?: string;
     }): { success: boolean; error?: string } => {
       const cleanEmail = input.email.trim().toLowerCase();
       if (staffAccounts.some((s) => s.email.toLowerCase() === cleanEmail)) {
@@ -270,6 +303,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         };
       }
 
+      const wardsToAssign =
+        input.assignedWardIds && input.assignedWardIds.length > 0
+          ? input.assignedWardIds
+          : [...ROLE_DEFAULT_WARDS[input.role]];
+
       const newStaff: StaffAccount = {
         id: `STF-${Math.floor(200 + Math.random() * 799)}`,
         name: input.name.trim(),
@@ -277,6 +315,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         role: input.role,
         department: input.department.trim() || 'Inpatient Operations',
         title: input.title.trim() || input.role,
+        assignedWardIds: wardsToAssign,
+        assignedShift: input.assignedShift || 'Day Shift (07:00 – 19:00)',
         active: true,
         isDemoAccount: false,
         passwordDigest: computePasswordDigest(
@@ -301,6 +341,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
               ...s,
               role: newRole,
               permissions: [...ROLE_DEFAULT_PERMISSIONS[newRole]],
+              assignedWardIds: [...ROLE_DEFAULT_WARDS[newRole]],
             }
           : s
       )
@@ -329,6 +370,22 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     []
   );
 
+  const toggleStaffWardAssignment = useCallback(
+    (staffId: string, wardId: string) => {
+      setStaffAccounts((prev) =>
+        prev.map((s) => {
+          if (s.id !== staffId) return s;
+          const exists = s.assignedWardIds.includes(wardId);
+          const nextWards = exists
+            ? s.assignedWardIds.filter((w) => w !== wardId)
+            : [...s.assignedWardIds, wardId];
+          return { ...s, assignedWardIds: nextWards };
+        })
+      );
+    },
+    []
+  );
+
   return (
     <AuthContext.Provider
       value={{
@@ -341,10 +398,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         logout,
         requestPasswordReset,
         hasPermission,
+        isWardAssigned,
+        assignedWardIds,
         inviteStaff,
         updateStaffRole,
         toggleStaffActive,
         toggleStaffPermission,
+        toggleStaffWardAssignment,
       }}
     >
       {children}

@@ -2,6 +2,8 @@ package com.blossomcare.hospital.service;
 
 import com.blossomcare.hospital.model.Bed;
 import com.blossomcare.hospital.model.Patient;
+import org.springframework.context.annotation.Primary;
+import org.springframework.stereotype.Service;
 
 import java.util.Comparator;
 import java.util.List;
@@ -9,11 +11,10 @@ import java.util.Optional;
 import java.util.stream.Collectors;
 
 /**
- * Standard Blossom Care implementation of {@link BedAllocationPolicy}.
+ * Standard Spring-managed Strategy implementation of {@link BedAllocationPolicy}.
  *
- * <p>Reproduces the exact suitability rules from the Blossom Care frontend
- * ({@code getRecommendedBedsForPatient} in {@code HospitalContext.tsx}) while
- * leveraging polymorphic dispatch on {@link Bed#isSuitableFor(Patient)} and
+ * <p>Demonstrates the <b>Strategy Pattern</b> and <b>Polymorphism</b> by delegating
+ * bed suitability evaluation to {@link Bed#isSuitableFor(Patient)} and
  * {@link Bed#calculateSuitabilityScore(Patient)}:</p>
  * <ul>
  *   <li>+50 points when {@code bed.getWardType() == patient.getRequiredWardType()}</li>
@@ -23,6 +24,8 @@ import java.util.stream.Collectors;
  *       an explicit {@code staffOverride} is provided.</li>
  * </ul>
  */
+@Service
+@Primary
 public class ClinicalBedAllocationPolicy implements BedAllocationPolicy {
 
     @Override

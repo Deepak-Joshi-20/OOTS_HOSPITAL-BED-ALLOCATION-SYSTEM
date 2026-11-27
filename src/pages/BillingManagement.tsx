@@ -7,13 +7,17 @@ import {
   X,
 } from 'lucide-react';
 import { useHospital } from '../context/HospitalContext';
+import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
+import { AccessDeniedPanel } from '../components/common/LuxeMedicalArtwork';
 import { PaymentStatus } from '../types/hospital';
 
 export const BillingManagement: React.FC = () => {
   const { invoices, patients, doctors, createInvoice, updateInvoiceStatus } =
     useHospital();
+  const { hasPermission } = useAuth();
   const { isBlossom } = useTheme();
+  const canManageBilling = hasPermission('manage_billing');
 
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'All' | PaymentStatus>('All');
@@ -83,6 +87,10 @@ export const BillingManagement: React.FC = () => {
 
     setModalOpen(false);
   };
+
+  if (!canManageBilling) {
+    return <AccessDeniedPanel requiredRoleLabel="Administrator (Billing Clearance)" />;
+  }
 
   return (
     <div className="space-y-6">

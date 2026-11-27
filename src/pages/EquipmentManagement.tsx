@@ -8,7 +8,9 @@ import {
   X,
 } from 'lucide-react';
 import { useHospital } from '../context/HospitalContext';
+import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
+import { AccessDeniedPanel } from '../components/common/LuxeMedicalArtwork';
 import {
   EquipmentAvailability,
   EquipmentCondition,
@@ -18,7 +20,12 @@ import {
 export const EquipmentManagement: React.FC = () => {
   const { equipment, wards, addEquipment, updateEquipmentStatus } =
     useHospital();
+  const { currentUser, hasPermission, isWardAssigned } = useAuth();
   const { isBlossom } = useTheme();
+
+  const canManageEquipment = hasPermission('manage_equipment');
+  const canRegisterEquipment = hasPermission('manage_wards');
+  const isAdmin = currentUser?.role === 'Administrator';
 
   const [search, setSearch] = useState('');
   const [availFilter, setAvailFilter] = useState<'All' | EquipmentAvailability>('All');
@@ -36,8 +43,20 @@ export const EquipmentManagement: React.FC = () => {
   const [serialNumber, setSerialNumber] = useState('');
   const [nextCalibrationDate, setNextCalibrationDate] = useState('2027-02-15');
 
+  const scopedEquipment = useMemo(() => {
+    if (isAdmin) return equipment;
+    return equipment.filter((eq) =>
+      wards.some(
+        (w) =>
+          isWardAssigned(w.id) &&
+          (w.name === eq.assignedWard ||
+            eq.assignedWard === 'Central Biomedical Pool')
+      )
+    );
+  }, [equipment, wards, isAdmin, isWardAssigned]);
+
   const filteredEquipment = useMemo(() => {
-    return equipment.filter((eq) => {
+    return scopedEquipment.filter((eq) => {
       const q = search.trim().toLowerCase();
       const matchesSearch =
         !q ||
@@ -50,7 +69,7 @@ export const EquipmentManagement: React.FC = () => {
         availFilter === 'All' || eq.availability === availFilter;
       return matchesSearch && matchesAvail;
     });
-  }, [equipment, search, availFilter]);
+  }, [scopedEquipment, search, availFilter]);
 
   const handleAddEquipment = (e: React.FormEvent) => {
     e.preventDefault();
@@ -75,6 +94,12 @@ export const EquipmentManagement: React.FC = () => {
     setModalOpen(false);
   };
 
+  if (!canManageEquipment) {
+    return (
+      <AccessDeniedPanel requiredRoleLabel="Ward Staff or Administrator" />
+    );
+  }
+
   return (
     <div className="space-y-6">
       {/* Header */}
@@ -90,31 +115,38 @@ export const EquipmentManagement: React.FC = () => {
             Hospital Medical Equipment &amp; Biomedical Inventory
           </h1>
           <p className="text-xs sm:text-sm text-white/85 mt-1 font-medium">
-            Monitor ICU ventilators, multiparameter bedside monitors, defibrillators, diagnostic imaging, and calibration schedules.
+            {isAdmin
+              ? 'Monitor ICU ventilators, multiparameter bedside monitors, defibrillators, diagnostic imaging, and calibration schedules.'
+              : `Scoped to devices in your assigned wards (${wards
+                  .filter((w) => isWardAssigned(w.id))
+                  .map((w) => w.name)
+                  .join(', ')}) + Central Pool.`}
           </p>
         </div>
 
-        <button
-          onClick={() => setModalOpen(true)}
-          className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold text-white shadow-sm self-start sm:self-auto cursor-pointer ${
-            isBlossom
-              ? 'bg-[#B98CA7] hover:bg-[#a67893]'
-              : 'bg-[#4169E1] hover:bg-[#3256C9]'
-          }`}
-        >
-          <Plus className="h-4 w-4" />
-          <span>Register Medical Equipment</span>
-        </button>
+        {canRegisterEquipment && (
+          <button
+            onClick={() => setModalOpen(true)}
+            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold text-white shadow-sm self-start sm:self-auto cursor-pointer ${
+              isBlossom
+                ? 'bg-[#B98CA7] hover:bg-[#a67893]'
+                : 'bg-[#4169E1] hover:bg-[#3256C9]'
+            }`}
+          >
+            <Plus className="h-4 w-4" />
+            <span>Register Medical Equipment</span>
+          </button>
+        )}
       </div>
 
       {/* KPI Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="rounded-2xl border border-[#D5E0F2] bg-white p-4">
           <div className="text-xs font-bold text-[#5A6582]">
-            Total Clinical Devices
+            {isAdmin ? 'Total Clinical Devices' : 'Assigned Ward Devices'}
           </div>
           <div className="mt-1 text-2xl font-bold font-mono tabular-nums text-[#252D43]">
-            {equipment.length}
+            {scopedEquipment.length}
           </div>
         </div>
         <div className="rounded-2xl border border-[#D5E0F2] bg-white p-4">
@@ -122,7 +154,7 @@ export const EquipmentManagement: React.FC = () => {
             Available for Deployment
           </div>
           <div className="mt-1 text-2xl font-bold font-mono tabular-nums text-[#2850C8]">
-            {equipment.filter((e) => e.availability === 'Available').length}
+            {scopedEquipment.filter((e) => e.availability === 'Available').length}
           </div>
         </div>
         <div className="rounded-2xl border border-[#D5E0F2] bg-white p-4">
@@ -130,7 +162,7 @@ export const EquipmentManagement: React.FC = () => {
             Active In Clinical Use
           </div>
           <div className="mt-1 text-2xl font-bold font-mono tabular-nums text-[#754C68]">
-            {equipment.filter((e) => e.availability === 'In Use').length}
+            {scopedEquipment.filter((e) => e.availability === 'In Use').length}
           </div>
         </div>
         <div className="rounded-2xl border border-[#D5E0F2] bg-white p-4">
@@ -139,7 +171,7 @@ export const EquipmentManagement: React.FC = () => {
           </div>
           <div className="mt-1 text-2xl font-bold font-mono tabular-nums text-[#B83227]">
             {
-              equipment.filter(
+              scopedEquipment.filter(
                 (e) =>
                   e.availability === 'Under Maintenance' ||
                   e.condition === 'Needs Calibration'

@@ -283,7 +283,7 @@ export const LoginPortal: React.FC = () => {
                       Administrator · Dr. Elena Vance
                     </div>
                     <div className="text-[11px] text-[#786675]">
-                      Full access: Staff RBAC, Wards, Beds, Allocations &amp; Telemetry
+                      All 6 Wings · Staff RBAC, Ward Assignments, Billing &amp; Governance
                     </div>
                   </div>
                   <span className="text-[11px] font-bold text-[#754C68] shrink-0 ml-2">
@@ -301,7 +301,7 @@ export const LoginPortal: React.FC = () => {
                       Admission Staff · Marcus Thorne
                     </div>
                     <div className="text-[11px] text-[#786675]">
-                      Patient Registration, Waiting Queue &amp; Smart Bed Matching
+                      Assigned Intake Wings (ICU, Cardiac, Surgical, General) · Triage &amp; Allocation
                     </div>
                   </div>
                   <span className="text-[11px] font-bold text-[#754C68] shrink-0 ml-2">
@@ -319,7 +319,7 @@ export const LoginPortal: React.FC = () => {
                       Ward Staff · Nurse Priya Kapoor
                     </div>
                     <div className="text-[11px] text-[#786675]">
-                      Ward Floorplan, Bed Turnover Status &amp; Patient Discharges
+                      Assigned: ICU North Only · Bed Status, ICU Patients, Equipment &amp; Discharges
                     </div>
                   </div>
                   <span className="text-[11px] font-bold text-[#754C68] shrink-0 ml-2">
@@ -612,7 +612,7 @@ export const LoginPortal: React.FC = () => {
                     Administrator · Dr. Elena Vance
                   </div>
                   <div className="text-[11px] text-[#E8E4FF]/70 font-mono">
-                    Full access: Staff Admin, Wards, Beds, Allocations
+                    All 6 Wings · Staff RBAC, Ward Assignments &amp; Governance
                   </div>
                 </div>
                 <span className="text-[11px] font-semibold text-[#619BFF] shrink-0 ml-2">
@@ -630,7 +630,7 @@ export const LoginPortal: React.FC = () => {
                     Admission Staff · Marcus Thorne
                   </div>
                   <div className="text-[11px] text-[#E8E4FF]/70 font-mono">
-                    Patients, Waiting List, Bed Allocations &amp; Admissions
+                    Intake Wings (ICU, Cardiac, Surgical, General) · Triage &amp; Allocation
                   </div>
                 </div>
                 <span className="text-[11px] font-semibold text-[#8975D5] shrink-0 ml-2">
@@ -648,7 +648,7 @@ export const LoginPortal: React.FC = () => {
                     Ward Staff · Nurse Priya Kapoor
                   </div>
                   <div className="text-[11px] text-[#E8E4FF]/70 font-mono">
-                    Ward &amp; Bed Status, Assigned Patients &amp; Discharges
+                    ICU North Only · Bed Status, Ward Patients &amp; Discharges
                   </div>
                 </div>
                 <span className="text-[11px] font-semibold text-[#FF8278] shrink-0 ml-2">

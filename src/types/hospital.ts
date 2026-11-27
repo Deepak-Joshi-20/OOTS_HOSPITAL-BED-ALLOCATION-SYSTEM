@@ -10,7 +10,11 @@ export type PermissionKey =
   | 'allocate_beds'
   | 'manage_discharges'
   | 'update_bed_status'
-  | 'view_analytics';
+  | 'view_analytics'
+  | 'manage_appointments'
+  | 'manage_doctors'
+  | 'manage_billing'
+  | 'manage_equipment';
 
 export interface StaffAccount {
   id: string;
@@ -19,6 +23,8 @@ export interface StaffAccount {
   role: StaffRole;
   department: string;
   title: string;
+  assignedWardIds: string[];
+  assignedShift?: string;
   active: boolean;
   isDemoAccount?: boolean;
   passwordDigest: string; // Salted hash digest, never plaintext

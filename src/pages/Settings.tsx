@@ -13,7 +13,7 @@ import {
 import { useHospital } from '../context/HospitalContext';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
-import { StaffRole } from '../types/hospital';
+import { AccessDeniedPanel } from '../components/common/LuxeMedicalArtwork';
 
 export const Settings: React.FC = () => {
   const {
@@ -22,7 +22,7 @@ export const Settings: React.FC = () => {
     resetHospitalDemoData,
     addAuditLog,
   } = useHospital();
-  const { currentUser, loginWithDemoRole, logout, hasPermission } = useAuth();
+  const { currentUser, logout, hasPermission } = useAuth();
   const { theme, setTheme } = useTheme();
 
   const canManageSettings = hasPermission('manage_settings');
@@ -82,6 +82,10 @@ export const Settings: React.FC = () => {
     );
     setTimeout(() => setSavedBanner(null), 3500);
   };
+
+  if (!canManageSettings) {
+    return <AccessDeniedPanel requiredRoleLabel="Administrator" />;
+  }
 
   return (
     <div className="space-y-6">
@@ -224,14 +228,14 @@ export const Settings: React.FC = () => {
         </div>
       </div>
 
-      {/* Active Session & Quick Demo Role Switcher */}
+      {/* Active Administrative Session */}
       <div className="rounded-3xl bg-white border border-[#D5E0F2] p-6 shadow-xs">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
             <div className="flex items-center gap-2">
               <Shield className="h-4 w-4 text-[#4169E1]" />
               <h2 className="text-base font-bold text-[#252D43]">
-                Active Staff Role &amp; Presentation Switcher
+                Active Administrative Governance Session
               </h2>
             </div>
             <p className="text-xs text-[#6E7A99] mt-0.5">
@@ -239,32 +243,17 @@ export const Settings: React.FC = () => {
               <span className="text-[#4169E1] font-semibold">
                 {currentUser?.role}
               </span>
-              ). Switch roles below to test Role-Based Access Control across hospital modules.
+              ). To assign specific wards, shifts, or permissions to staff members, use Staff Management.
             </p>
           </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            {(
-              [
-                'Administrator',
-                'Admission Staff',
-                'Ward Staff',
-              ] as StaffRole[]
-            ).map((role) => (
-              <button
-                key={role}
-                type="button"
-                onClick={() => loginWithDemoRole(role)}
-                className={`rounded-xl px-3.5 py-2 text-xs font-semibold transition-all cursor-pointer ${
-                  currentUser?.role === role
-                    ? 'bg-[#202B52] text-white shadow-xs'
-                    : 'bg-[#F4F7FC] text-[#5A6582] hover:bg-[#E9EFF8]'
-                }`}
-              >
-                Switch: {role}
-              </button>
-            ))}
-          </div>
+          <button
+            type="button"
+            onClick={logout}
+            className="inline-flex items-center gap-2 rounded-xl bg-[#F4F7FC] hover:bg-[#E9EFF8] border border-[#D5E0F2] px-4 py-2 text-xs font-bold text-[#202B52] cursor-pointer"
+          >
+            <LogOut className="h-3.5 w-3.5" />
+            <span>Switch Staff Account</span>
+          </button>
         </div>
       </div>
 

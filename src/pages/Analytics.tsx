@@ -21,7 +21,9 @@ import {
   Cell,
 } from 'recharts';
 import { useHospital } from '../context/HospitalContext';
+import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
+import { AccessDeniedPanel } from '../components/common/LuxeMedicalArtwork';
 import { InteractivePredictiveChart } from '../components/charts/InteractivePredictiveChart';
 
 export const Analytics: React.FC = () => {
@@ -35,7 +37,9 @@ export const Analytics: React.FC = () => {
     departments,
     equipment,
   } = useHospital();
+  const { hasPermission } = useAuth();
   const { isBlossom, palette } = useTheme();
+  const canViewAnalytics = hasPermission('view_analytics');
 
   const wardAnalyticsData = useMemo(() => {
     return wards.map((w) => {
@@ -117,6 +121,10 @@ export const Analytics: React.FC = () => {
   const occupiedTotal = beds.filter((b) => b.status === 'Occupied').length;
   const occupancyPct =
     beds.length > 0 ? Math.round((occupiedTotal / beds.length) * 100) : 0;
+
+  if (!canViewAnalytics) {
+    return <AccessDeniedPanel requiredRoleLabel="Administrator (Analytics Clearance)" />;
+  }
 
   return (
     <div className="space-y-6">

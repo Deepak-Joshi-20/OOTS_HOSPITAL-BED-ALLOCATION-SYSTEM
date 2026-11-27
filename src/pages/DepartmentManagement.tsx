@@ -12,12 +12,14 @@ import { useNavigate } from 'react-router-dom';
 import { useHospital } from '../context/HospitalContext';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
+import { AccessDeniedPanel } from '../components/common/LuxeMedicalArtwork';
 
 export const DepartmentManagement: React.FC = () => {
   const { departments, doctors, appointments, addDepartment } = useHospital();
   const { hasPermission } = useAuth();
   const { isBlossom } = useTheme();
   const navigate = useNavigate();
+  const canManageWards = hasPermission('manage_wards');
 
   const [modalOpen, setModalOpen] = useState(false);
   const [name, setName] = useState('');
@@ -60,6 +62,10 @@ export const DepartmentManagement: React.FC = () => {
     setDescription('');
     setModalOpen(false);
   };
+
+  if (!canManageWards) {
+    return <AccessDeniedPanel requiredRoleLabel="Administrator" />;
+  }
 
   return (
     <div className="space-y-6">

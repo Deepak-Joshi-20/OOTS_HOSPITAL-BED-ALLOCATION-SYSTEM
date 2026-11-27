@@ -255,6 +255,13 @@ public class Main {
      * {@link GeneralBed}), and initial admitted patients.
      */
     public static void seedBlossomCareHospital(AllocationService service) {
+        seedBlossomCareHospital(service, new com.blossomcare.hospital.factory.BedFactory());
+    }
+
+    public static void seedBlossomCareHospital(
+            AllocationService service,
+            com.blossomcare.hospital.factory.BedFactory bedFactory
+    ) {
         // 1. Wards
         Ward icuWard = new Ward("WARD-ICU", "Blossom Intensive Care Unit", WardType.ICU, 1,
                 "North Pavilion", "Charge Nurse Hannah Abbott", "Ext. 4101",
@@ -282,21 +289,20 @@ public class Main {
         service.registerWard(pediatricWard);
         service.registerWard(maternityWard);
 
-        // 2. Polymorphic ICU Beds (ICUBed subclass)
-        service.registerBedInWard("WARD-ICU", new ICUBed("BED-ICU-101", "ICU-101", "WARD-ICU", icuWard.getName(), 1, BedStatus.AVAILABLE, true, true));
-        service.registerBedInWard("WARD-ICU", new ICUBed("BED-ICU-102", "ICU-102", "WARD-ICU", icuWard.getName(), 1, BedStatus.AVAILABLE, true, true));
-        service.registerBedInWard("WARD-ICU", new ICUBed("BED-ICU-103", "ICU-103", "WARD-ICU", icuWard.getName(), 1, BedStatus.CLEANING, true, false));
-        service.registerBedInWard("WARD-ICU", new ICUBed("BED-ICU-104", "ICU-104", "WARD-ICU", icuWard.getName(), 1, BedStatus.MAINTENANCE, false, false));
+        // 2. Polymorphic ICU & Specialty Beds created via BedFactory (Factory Method Pattern)
+        service.registerBedInWard("WARD-ICU", bedFactory.createBedForWard("BED-ICU-101", "ICU-101", icuWard, BedStatus.AVAILABLE, true, true, true));
+        service.registerBedInWard("WARD-ICU", bedFactory.createBedForWard("BED-ICU-102", "ICU-102", icuWard, BedStatus.AVAILABLE, true, true, true));
+        service.registerBedInWard("WARD-ICU", bedFactory.createBedForWard("BED-ICU-103", "ICU-103", icuWard, BedStatus.CLEANING, true, true, false));
+        service.registerBedInWard("WARD-ICU", bedFactory.createBedForWard("BED-ICU-104", "ICU-104", icuWard, BedStatus.MAINTENANCE, false, true, false));
 
-        // 3. Polymorphic Specialty & General Beds (GeneralBed subclass)
-        service.registerBedInWard("WARD-CARD", new GeneralBed("BED-CARD-201", "CARD-201", "WARD-CARD", cardiacWard.getName(), WardType.CARDIAC, 2, BedStatus.AVAILABLE, true, false));
-        service.registerBedInWard("WARD-CARD", new GeneralBed("BED-CARD-202", "CARD-202", "WARD-CARD", cardiacWard.getName(), WardType.CARDIAC, 2, BedStatus.AVAILABLE, true, true));
-        service.registerBedInWard("WARD-SURG", new GeneralBed("BED-SURG-301", "SURG-301", "WARD-SURG", surgicalWard.getName(), WardType.SURGICAL, 3, BedStatus.AVAILABLE, true, false));
-        service.registerBedInWard("WARD-SURG", new GeneralBed("BED-SURG-302", "SURG-302", "WARD-SURG", surgicalWard.getName(), WardType.SURGICAL, 3, BedStatus.AVAILABLE, false, false));
-        service.registerBedInWard("WARD-GEN", new GeneralBed("BED-GEN-401", "GEN-401", "WARD-GEN", generalWard.getName(), WardType.GENERAL, 4, BedStatus.AVAILABLE, false, false));
-        service.registerBedInWard("WARD-GEN", new GeneralBed("BED-GEN-402", "GEN-402", "WARD-GEN", generalWard.getName(), WardType.GENERAL, 4, BedStatus.CLEANING, false, true));
-        service.registerBedInWard("WARD-PED", new GeneralBed("BED-PED-501", "PED-501", "WARD-PED", pediatricWard.getName(), WardType.PEDIATRICS, 5, BedStatus.AVAILABLE, true, false));
-        service.registerBedInWard("WARD-MAT", new GeneralBed("BED-MAT-601", "MAT-601", "WARD-MAT", maternityWard.getName(), WardType.MATERNITY, 6, BedStatus.AVAILABLE, false, false));
+        service.registerBedInWard("WARD-CARD", bedFactory.createBedForWard("BED-CARD-201", "CARD-201", cardiacWard, BedStatus.AVAILABLE, false, true, false));
+        service.registerBedInWard("WARD-CARD", bedFactory.createBedForWard("BED-CARD-202", "CARD-202", cardiacWard, BedStatus.AVAILABLE, false, true, true));
+        service.registerBedInWard("WARD-SURG", bedFactory.createBedForWard("BED-SURG-301", "SURG-301", surgicalWard, BedStatus.AVAILABLE, false, true, false));
+        service.registerBedInWard("WARD-SURG", bedFactory.createBedForWard("BED-SURG-302", "SURG-302", surgicalWard, BedStatus.AVAILABLE, false, false, false));
+        service.registerBedInWard("WARD-GEN", bedFactory.createBedForWard("BED-GEN-401", "GEN-401", generalWard, BedStatus.AVAILABLE, false, false, false));
+        service.registerBedInWard("WARD-GEN", bedFactory.createBedForWard("BED-GEN-402", "GEN-402", generalWard, BedStatus.CLEANING, false, false, true));
+        service.registerBedInWard("WARD-PED", bedFactory.createBedForWard("BED-PED-501", "PED-501", pediatricWard, BedStatus.AVAILABLE, false, true, false));
+        service.registerBedInWard("WARD-MAT", bedFactory.createBedForWard("BED-MAT-601", "MAT-601", maternityWard, BedStatus.AVAILABLE, false, false, false));
 
         // 4. Pre-admit Arthur Pendelton into ICU-101 to represent active hospital state
         Patient arthur = new Patient(

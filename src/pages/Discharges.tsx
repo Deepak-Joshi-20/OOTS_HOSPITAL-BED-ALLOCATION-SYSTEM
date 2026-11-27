@@ -9,18 +9,33 @@ import {
 } from 'lucide-react';
 import { useHospital } from '../context/HospitalContext';
 import { useAuth } from '../context/AuthContext';
+import { AccessDeniedPanel } from '../components/common/LuxeMedicalArtwork';
 import { DischargeRecord } from '../types/hospital';
 
 export const Discharges: React.FC = () => {
-  const { patients, discharges, dischargePatient } = useHospital();
-  const { hasPermission } = useAuth();
+  const { patients, beds, wards, discharges, dischargePatient } = useHospital();
+  const { currentUser, hasPermission, isWardAssigned } = useAuth();
 
   const canDischarge = hasPermission('manage_discharges');
+  const isAdmin = currentUser?.role === 'Administrator';
 
   const admittedPatients = useMemo(
-    () => patients.filter((p) => p.status === 'Admitted'),
-    [patients]
+    () =>
+      patients.filter((p) => {
+        if (p.status !== 'Admitted') return false;
+        if (isAdmin) return true;
+        const assignedBed = beds.find((b) => b.id === p.assignedBedId);
+        return assignedBed ? isWardAssigned(assignedBed.wardId) : false;
+      }),
+    [patients, beds, isAdmin, isWardAssigned]
   );
+
+  const scopedDischarges = useMemo(() => {
+    if (isAdmin) return discharges;
+    return discharges.filter((dsc) =>
+      wards.some((w) => isWardAssigned(w.id) && w.name === dsc.wardName)
+    );
+  }, [discharges, wards, isAdmin, isWardAssigned]);
 
   const [selectedPatientId, setSelectedPatientId] = useState<string>(
     admittedPatients[0]?.id || ''
@@ -58,6 +73,12 @@ export const Discharges: React.FC = () => {
     setSummaryNotes('');
   };
 
+  if (!canDischarge) {
+    return (
+      <AccessDeniedPanel requiredRoleLabel="Ward Staff or Administrator" />
+    );
+  }
+
   return (
     <div className="space-y-6">
       {/* Header */}
@@ -71,7 +92,12 @@ export const Discharges: React.FC = () => {
             Discharges & Bed Release
           </h1>
           <p className="text-xs text-[#A5B4D4] mt-0.5">
-            Process clinical discharge clearance and automatically transition vacated hospital beds to sanitization or immediate availability.
+            {isAdmin
+              ? 'Process clinical discharge clearance and automatically transition vacated hospital beds to sanitization or immediate availability.'
+              : `Scoped to your assigned wards: ${wards
+                  .filter((w) => isWardAssigned(w.id))
+                  .map((w) => w.name)
+                  .join(', ')}.`}
           </p>
         </div>
 
@@ -89,7 +115,7 @@ export const Discharges: React.FC = () => {
               Discharged Today
             </div>
             <div className="text-xl font-bold font-display text-[#E8E4FF]">
-              {discharges.length}
+              {scopedDischarges.length}
             </div>
           </div>
         </div>
@@ -257,7 +283,7 @@ export const Discharges: React.FC = () => {
           </div>
 
           <div className="space-y-3">
-            {discharges.map((dsc) => (
+            {scopedDischarges.map((dsc) => (
               <div
                 key={dsc.id}
                 className="rounded-2xl bg-[#F8FAFE] border border-[#D5E0F2] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"

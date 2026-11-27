@@ -1,5 +1,8 @@
 package com.blossomcare.hospital.model.enums;
 
+import com.fasterxml.jackson.annotation.JsonCreator;
+import com.fasterxml.jackson.annotation.JsonValue;
+
 /**
  * Represents the clinical specialty ward types supported across the Blossom Care
  * Hospital campus.
@@ -22,6 +25,7 @@ public enum WardType {
         this.criticalCareUnit = criticalCareUnit;
     }
 
+    @JsonValue
     public String getDisplayName() {
         return displayName;
     }
@@ -34,6 +38,7 @@ public enum WardType {
         return criticalCareUnit;
     }
 
+    @JsonCreator
     public static WardType fromString(String value) {
         if (value == null || value.isBlank()) {
             throw new IllegalArgumentException("Ward type cannot be null or empty.");

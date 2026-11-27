@@ -2,42 +2,130 @@ package com.blossomcare.hospital.dto;
 
 import com.blossomcare.hospital.model.enums.AcuityLevel;
 import com.blossomcare.hospital.model.enums.WardType;
+import com.fasterxml.jackson.annotation.JsonAlias;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 
 /**
- * Data Transfer Object (DTO) for registering a new patient and admission request
- * via the Blossom Care REST API.
+ * Jakarta-validated Data Transfer Object (DTO) for registering a new patient and
+ * admission request via the Spring Boot REST API.
  */
 public class PatientRegistrationDto {
 
-    @NotBlank(message = "Patient name is required")
+    private String id;
+
+    @NotBlank(message = "Patient name is required.")
     private String name;
 
-    @Min(value = 0, message = "Age must be >= 0")
-    @Max(value = 130, message = "Age must be <= 130")
-    private int age;
+    @Min(value = 0, message = "Patient age must be at least 0.")
+    @Max(value = 130, message = "Patient age must be at most 130.")
+    private int age = -1;
 
-    @NotBlank(message = "Gender is required")
+    @NotBlank(message = "Gender is required.")
     private String gender;
 
     private String bloodGroup = "O+";
 
-    @NotBlank(message = "Diagnosis is required")
+    @NotBlank(message = "Primary clinical diagnosis is required.")
     private String diagnosis;
 
-    @NotNull(message = "Clinical acuity level is required")
+    @NotNull(message = "Clinical acuity level is required.")
     private AcuityLevel acuity;
 
-    @NotNull(message = "Required ward specialty is required")
+    @NotNull(message = "Required ward specialty is required.")
     private WardType requiredWardType;
 
     private boolean needsVentilator;
     private boolean needsIsolation;
+
+    @JsonAlias("attendingPhysician")
     private String attendingDoctor = "Dr. Julian Sterling";
+
+    @JsonAlias("contactPhone")
     private String emergencyContact = "+1 (555) 019-2831";
+
+    private String notes = "";
+
+    @Valid
+    private VitalsDto vitals;
+
+    public static class VitalsDto {
+        @Min(value = 20, message = "Heart rate must be between 20 and 300 BPM.")
+        @Max(value = 300, message = "Heart rate must be between 20 and 300 BPM.")
+        private int heartRate = 76;
+
+        @Min(value = 40, message = "SpO2 must be between 40% and 100%.")
+        @Max(value = 100, message = "SpO2 must be between 40% and 100%.")
+        private int spo2 = 98;
+
+        private String bp = "120/78";
+
+        private double tempC = 36.8;
+
+        public int getHeartRate() {
+            return heartRate;
+        }
+
+        public void setHeartRate(int heartRate) {
+            this.heartRate = heartRate;
+        }
+
+        public int getSpo2() {
+            return spo2;
+        }
+
+        public void setSpo2(int spo2) {
+            this.spo2 = spo2;
+        }
+
+        public String getBp() {
+            return bp;
+        }
+
+        public void setBp(String bp) {
+            this.bp = bp;
+        }
+
+        public double getTempC() {
+            return tempC;
+        }
+
+        public void setTempC(double tempC) {
+            this.tempC = tempC;
+        }
+    }
+
+    public void validate() {
+        if (name == null || name.isBlank()) {
+            throw new IllegalArgumentException("Patient name is required.");
+        }
+        if (age < 0 || age > 130) {
+            throw new IllegalArgumentException("Patient age must be between 0 and 130.");
+        }
+        if (gender == null || gender.isBlank()) {
+            throw new IllegalArgumentException("Gender is required.");
+        }
+        if (diagnosis == null || diagnosis.isBlank()) {
+            throw new IllegalArgumentException("Primary clinical diagnosis is required.");
+        }
+        if (acuity == null) {
+            throw new IllegalArgumentException("Clinical acuity level is required.");
+        }
+        if (requiredWardType == null) {
+            throw new IllegalArgumentException("Required ward specialty is required.");
+        }
+    }
+
+    public String getId() {
+        return id;
+    }
+
+    public void setId(String id) {
+        this.id = id;
+    }
 
     public String getName() {
         return name;
@@ -125,5 +213,21 @@ public class PatientRegistrationDto {
 
     public void setEmergencyContact(String emergencyContact) {
         this.emergencyContact = emergencyContact;
+    }
+
+    public String getNotes() {
+        return notes;
+    }
+
+    public void setNotes(String notes) {
+        this.notes = notes;
+    }
+
+    public VitalsDto getVitals() {
+        return vitals;
+    }
+
+    public void setVitals(VitalsDto vitals) {
+        this.vitals = vitals;
     }
 }

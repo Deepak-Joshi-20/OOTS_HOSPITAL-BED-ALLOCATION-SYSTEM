@@ -29,19 +29,42 @@ export const ROLE_DEFAULT_PERMISSIONS: Record<StaffRole, PermissionKey[]> = {
     'manage_discharges',
     'update_bed_status',
     'view_analytics',
+    'manage_appointments',
+    'manage_doctors',
+    'manage_billing',
+    'manage_equipment',
   ],
   'Admission Staff': [
     'manage_patients',
     'create_admissions',
     'allocate_beds',
-    'manage_discharges',
-    'view_analytics',
+    'manage_appointments',
   ],
   'Ward Staff': [
     'update_bed_status',
     'manage_discharges',
-    'view_analytics',
+    'manage_equipment',
   ],
+};
+
+export const ROLE_DEFAULT_WARDS: Record<StaffRole, string[]> = {
+  Administrator: [
+    'WRD-ICU',
+    'WRD-CARD',
+    'WRD-SURG',
+    'WRD-GEN',
+    'WRD-PED',
+    'WRD-MAT',
+  ],
+  'Admission Staff': [
+    'WRD-ICU',
+    'WRD-CARD',
+    'WRD-SURG',
+    'WRD-GEN',
+    'WRD-PED',
+    'WRD-MAT',
+  ],
+  'Ward Staff': ['WRD-ICU'],
 };
 
 /**
@@ -76,6 +99,8 @@ export const INITIAL_STAFF_ACCOUNTS: StaffAccount[] = [
     role: 'Administrator',
     department: 'Hospital Executive Operations',
     title: 'Chief Medical Operations Officer',
+    assignedWardIds: [...ROLE_DEFAULT_WARDS.Administrator],
+    assignedShift: 'Executive Command (All Shifts)',
     active: true,
     isDemoAccount: true,
     passwordDigest: computePasswordDigest('Admin@2026', 'admin@aurelia-hospital.org'),
@@ -89,6 +114,8 @@ export const INITIAL_STAFF_ACCOUNTS: StaffAccount[] = [
     role: 'Admission Staff',
     department: 'Patient Intake & Triage Desk',
     title: 'Senior Admissions Coordinator',
+    assignedWardIds: ['WRD-ICU', 'WRD-CARD', 'WRD-SURG', 'WRD-GEN'],
+    assignedShift: 'Day Intake Shift (07:00 – 19:00)',
     active: true,
     isDemoAccount: true,
     passwordDigest: computePasswordDigest(
@@ -103,8 +130,10 @@ export const INITIAL_STAFF_ACCOUNTS: StaffAccount[] = [
     name: 'Nurse Priya Kapoor',
     email: 'ward@aurelia-hospital.org',
     role: 'Ward Staff',
-    department: 'ICU & Acute Care Wing',
+    department: 'Intensive Care Unit (ICU)',
     title: 'Charge Nurse · ICU North',
+    assignedWardIds: ['WRD-ICU'],
+    assignedShift: 'ICU Day Shift (07:00 – 19:00)',
     active: true,
     isDemoAccount: true,
     passwordDigest: computePasswordDigest('Ward@2026', 'ward@aurelia-hospital.org'),
@@ -118,6 +147,8 @@ export const INITIAL_STAFF_ACCOUNTS: StaffAccount[] = [
     role: 'Administrator',
     department: 'Cardiothoracic Intensive Care',
     title: 'Director of Inpatient Flow',
+    assignedWardIds: [...ROLE_DEFAULT_WARDS.Administrator],
+    assignedShift: 'Executive Command (On Call)',
     active: true,
     isDemoAccount: false,
     passwordDigest: computePasswordDigest(
@@ -132,8 +163,10 @@ export const INITIAL_STAFF_ACCOUNTS: StaffAccount[] = [
     name: 'Hannah Lindqvist',
     email: 'h.lindqvist@aurelia-hospital.org',
     role: 'Admission Staff',
-    department: 'Emergency Triage & Admissions',
+    department: 'Emergency Triage & Maternity Intake',
     title: 'Triage Placement Specialist',
+    assignedWardIds: ['WRD-PED', 'WRD-MAT', 'WRD-GEN'],
+    assignedShift: 'Evening Intake Shift (15:00 – 23:00)',
     active: true,
     isDemoAccount: false,
     passwordDigest: computePasswordDigest(
@@ -142,6 +175,24 @@ export const INITIAL_STAFF_ACCOUNTS: StaffAccount[] = [
     ),
     permissions: [...ROLE_DEFAULT_PERMISSIONS['Admission Staff']],
     lastLogin: '2026-10-30T14:22:00Z',
+  },
+  {
+    id: 'STF-106',
+    name: 'Nurse Daniel Carter',
+    email: 'd.carter@aurelia-hospital.org',
+    role: 'Ward Staff',
+    department: 'Cardiac & Surgical Recovery Wings',
+    title: 'Charge Nurse · Cardiac & Surgical',
+    assignedWardIds: ['WRD-CARD', 'WRD-SURG'],
+    assignedShift: 'Day Ward Shift (07:00 – 19:00)',
+    active: true,
+    isDemoAccount: false,
+    passwordDigest: computePasswordDigest(
+      'Carter@2026',
+      'd.carter@aurelia-hospital.org'
+    ),
+    permissions: [...ROLE_DEFAULT_PERMISSIONS['Ward Staff']],
+    lastLogin: '2026-10-30T11:10:00Z',
   },
 ];
 

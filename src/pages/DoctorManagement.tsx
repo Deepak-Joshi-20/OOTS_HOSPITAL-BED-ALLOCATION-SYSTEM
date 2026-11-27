@@ -13,6 +13,7 @@ import { useNavigate } from 'react-router-dom';
 import { useHospital } from '../context/HospitalContext';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
+import { AccessDeniedPanel } from '../components/common/LuxeMedicalArtwork';
 import { DoctorAvailability } from '../types/hospital';
 
 export const DoctorManagement: React.FC = () => {
@@ -21,6 +22,7 @@ export const DoctorManagement: React.FC = () => {
   const { hasPermission } = useAuth();
   const { isBlossom } = useTheme();
   const navigate = useNavigate();
+  const canManageDoctors = hasPermission('manage_doctors');
 
   const [search, setSearch] = useState('');
   const [deptFilter, setDeptFilter] = useState('All');
@@ -91,6 +93,10 @@ export const DoctorManagement: React.FC = () => {
     setEmail('');
     setModalOpen(false);
   };
+
+  if (!canManageDoctors) {
+    return <AccessDeniedPanel requiredRoleLabel="Administrator" />;
+  }
 
   return (
     <div className="space-y-6">

@@ -26,7 +26,6 @@ import {
   ChevronRight,
   HeartPulse,
   LogOut,
-  Sparkles,
   AlertTriangle,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
@@ -36,13 +35,14 @@ import {
   LuxePageAmbientBackground,
   ThemeSwitcherControl,
 } from '../common/LuxeMedicalArtwork';
-import { PermissionKey, StaffRole } from '../../types/hospital';
+import { PermissionKey } from '../../types/hospital';
 
 interface NavItem {
   label: string;
   path: string;
   icon: React.FC<{ className?: string }>;
   requiredPermission?: PermissionKey;
+  canAccess?: () => boolean;
   badgeCount?: number;
 }
 
@@ -54,8 +54,16 @@ interface NavGroup {
 export const AppLayout: React.FC<{ children: React.ReactNode }> = ({
   children,
 }) => {
-  const { currentUser, logout, hasPermission, loginWithDemoRole } = useAuth();
-  const { patients, doctors, beds, waitingQueue, equipment } = useHospital();
+  const { currentUser, logout, hasPermission, isWardAssigned, assignedWardIds } =
+    useAuth();
+  const {
+    patients,
+    doctors,
+    wards,
+    beds,
+    waitingQueue,
+    equipment,
+  } = useHospital();
   const { isBlossom } = useTheme();
   const location = useLocation();
   const navigate = useNavigate();
@@ -84,26 +92,112 @@ export const AppLayout: React.FC<{ children: React.ReactNode }> = ({
     setProfileOpen(false);
   }, [location.pathname]);
 
-  const navGroups: NavGroup[] = useMemo(
-    () => [
+  const isAdmin = currentUser?.role === 'Administrator';
+
+  const assignedWardNames = useMemo(() => {
+    if (isAdmin) return ['All 6 Hospital Wings'];
+    const names = wards
+      .filter((w) => assignedWardIds.includes(w.id))
+      .map((w) => w.name);
+    return names.length > 0 ? names : ['Unassigned'];
+  }, [isAdmin, wards, assignedWardIds]);
+
+  const scopedWaitingCount = useMemo(() => {
+    if (isAdmin) return waitingQueue.length;
+    return waitingQueue.filter((w) =>
+      wards.some(
+        (ward) =>
+          isWardAssigned(ward.id) &&
+          ward.type === w.requiredWardType
+      )
+    ).length;
+  }, [isAdmin, waitingQueue, wards, isWardAssigned]);
+
+  const scopedAlertsCount = useMemo(() => {
+    const placementAlerts =
+      hasPermission('allocate_beds') || isAdmin
+        ? waitingQueue.filter(
+            (w) =>
+              w.acuity === 'Critical' &&
+              (isAdmin ||
+                wards.some(
+                  (ward) =>
+                    isWardAssigned(ward.id) &&
+                    ward.type === w.requiredWardType
+                ))
+          ).length
+        : 0;
+    const equipAlerts = hasPermission('manage_equipment')
+      ? equipment.filter(
+          (e) =>
+            (e.availability === 'Under Maintenance' ||
+              e.condition === 'Needs Calibration') &&
+            (isAdmin ||
+              wards.some(
+                (ward) =>
+                  isWardAssigned(ward.id) &&
+                  (ward.name === e.assignedWard ||
+                    e.assignedWard === 'Central Biomedical Pool')
+              ))
+        ).length
+      : 0;
+    const sanitizationAlerts = hasPermission('update_bed_status')
+      ? beds.filter(
+          (b) => b.status === 'Cleaning' && isWardAssigned(b.wardId)
+        ).length
+      : 0;
+    return placementAlerts + equipAlerts + sanitizationAlerts;
+  }, [
+    isAdmin,
+    hasPermission,
+    waitingQueue,
+    wards,
+    isWardAssigned,
+    equipment,
+    beds,
+  ]);
+
+  const navGroups: NavGroup[] = useMemo(() => {
+    const rawGroups: NavGroup[] = [
       {
         section: 'Hospital Operations',
         items: [
           { label: 'Dashboard', path: '/', icon: LayoutDashboard },
           {
-            label: 'Patient Management',
+            label:
+              currentUser?.role === 'Ward Staff'
+                ? 'Ward Patients'
+                : 'Patient Management',
             path: '/patients',
             icon: Users,
+            canAccess: () =>
+              hasPermission('manage_patients') ||
+              hasPermission('update_bed_status') ||
+              hasPermission('manage_discharges'),
           },
           {
-            label: 'Bed Management',
+            label:
+              currentUser?.role === 'Ward Staff'
+                ? 'Assigned Beds'
+                : 'Bed Management',
             path: '/beds',
             icon: BedDouble,
+            canAccess: () =>
+              hasPermission('allocate_beds') ||
+              hasPermission('update_bed_status') ||
+              hasPermission('manage_wards'),
           },
           {
-            label: 'Ward Management',
+            label:
+              currentUser?.role === 'Ward Staff'
+                ? 'Assigned Wards'
+                : 'Ward Management',
             path: '/wards',
             icon: Building2,
+            canAccess: () =>
+              hasPermission('manage_wards') ||
+              hasPermission('allocate_beds') ||
+              hasPermission('update_bed_status'),
           },
         ],
       },
@@ -114,64 +208,69 @@ export const AppLayout: React.FC<{ children: React.ReactNode }> = ({
             label: 'Waiting List',
             path: '/waiting-list',
             icon: ClipboardList,
-            badgeCount: waitingQueue.length,
+            canAccess: () =>
+              hasPermission('allocate_beds') ||
+              hasPermission('create_admissions'),
+            badgeCount: scopedWaitingCount,
           },
           {
             label: 'Bed Allocation',
             path: '/allocation',
             icon: CheckSquare,
+            requiredPermission: 'allocate_beds',
           },
           {
             label: 'Admissions',
             path: '/admissions',
             icon: UserPlus,
+            requiredPermission: 'create_admissions',
           },
           {
             label: 'Discharges',
             path: '/discharges',
             icon: DischargeIcon,
+            requiredPermission: 'manage_discharges',
           },
         ],
       },
       {
-        section: 'Hospital Equipment Management',
+        section: 'Clinical Services & Assets',
         items: [
           {
             label: 'Hospital Equipment',
             path: '/equipment',
             icon: Wrench,
+            requiredPermission: 'manage_equipment',
           },
           {
             label: 'Alerts',
             path: '/alerts',
             icon: AlertTriangle,
-            badgeCount:
-              waitingQueue.filter((w) => w.acuity === 'Critical').length +
-              equipment.filter(
-                (e) =>
-                  e.availability === 'Under Maintenance' ||
-                  e.condition === 'Needs Calibration'
-              ).length,
+            badgeCount: scopedAlertsCount,
           },
           {
             label: 'Doctors',
             path: '/doctors',
             icon: Stethoscope,
+            requiredPermission: 'manage_doctors',
           },
           {
             label: 'Appointments',
             path: '/appointments',
             icon: Calendar,
+            requiredPermission: 'manage_appointments',
           },
           {
             label: 'Departments',
             path: '/departments',
             icon: Layers,
+            requiredPermission: 'manage_wards',
           },
           {
             label: 'Billing & Payments',
             path: '/billing',
             icon: CreditCard,
+            requiredPermission: 'manage_billing',
           },
         ],
       },
@@ -182,6 +281,7 @@ export const AppLayout: React.FC<{ children: React.ReactNode }> = ({
             label: 'Analytics',
             path: '/analytics',
             icon: BarChart3,
+            requiredPermission: 'view_analytics',
           },
           {
             label: 'Audit Logs',
@@ -199,12 +299,29 @@ export const AppLayout: React.FC<{ children: React.ReactNode }> = ({
             label: 'Settings',
             path: '/settings',
             icon: SettingsIcon,
+            requiredPermission: 'manage_settings',
           },
         ],
       },
-    ],
-    [waitingQueue, equipment]
-  );
+    ];
+
+    return rawGroups
+      .map((group) => ({
+        ...group,
+        items: group.items.filter((item) => {
+          if (item.canAccess) return item.canAccess();
+          if (item.requiredPermission)
+            return hasPermission(item.requiredPermission);
+          return true;
+        }),
+      }))
+      .filter((group) => group.items.length > 0);
+  }, [
+    currentUser?.role,
+    hasPermission,
+    scopedWaitingCount,
+    scopedAlertsCount,
+  ]);
 
   const currentBreadcrumb = useMemo(() => {
     for (const grp of navGroups) {
@@ -230,65 +347,102 @@ export const AppLayout: React.FC<{ children: React.ReactNode }> = ({
     const q = searchQuery.trim().toLowerCase();
     if (!q) return [];
 
-    const matchedPatients = patients
-      .filter(
-        (p) =>
-          p.name.toLowerCase().includes(q) ||
-          p.mrn.toLowerCase().includes(q) ||
-          p.diagnosis.toLowerCase().includes(q)
-      )
-      .slice(0, 3)
-      .map((p) => ({
-        tag: 'Patient',
-        title: `${p.name} (${p.mrn})`,
-        sub: `${p.acuity} Acuity · ${p.status}`,
-        path: '/patients',
-      }));
+    const canViewPatients =
+      hasPermission('manage_patients') ||
+      hasPermission('update_bed_status') ||
+      hasPermission('manage_discharges');
+    const canViewBeds =
+      hasPermission('allocate_beds') ||
+      hasPermission('update_bed_status') ||
+      hasPermission('manage_wards');
+    const canViewDoctors = hasPermission('manage_doctors');
+    const canViewEquipment = hasPermission('manage_equipment');
 
-    const matchedBeds = beds
-      .filter(
-        (b) =>
-          b.bedNumber.toLowerCase().includes(q) ||
-          b.wardName.toLowerCase().includes(q) ||
-          (b.patientName && b.patientName.toLowerCase().includes(q))
-      )
-      .slice(0, 3)
-      .map((b) => ({
-        tag: 'Bed',
-        title: `Bed ${b.bedNumber} — ${b.wardName}`,
-        sub: `${b.status}${b.patientName ? ` · ${b.patientName}` : ''}`,
-        path: '/beds',
-      }));
+    const matchedPatients = canViewPatients
+      ? patients
+          .filter((p) => {
+            if (!hasPermission('manage_patients')) {
+              const assignedBed = beds.find((b) => b.id === p.assignedBedId);
+              if (!assignedBed || !isWardAssigned(assignedBed.wardId)) {
+                return false;
+              }
+            }
+            return (
+              p.name.toLowerCase().includes(q) ||
+              p.mrn.toLowerCase().includes(q) ||
+              p.diagnosis.toLowerCase().includes(q)
+            );
+          })
+          .slice(0, 3)
+          .map((p) => ({
+            tag: 'Patient',
+            title: `${p.name} (${p.mrn})`,
+            sub: `${p.acuity} Acuity · ${p.status}`,
+            path: '/patients',
+          }))
+      : [];
 
-    const matchedDoctors = doctors
-      .filter(
-        (d) =>
-          d.name.toLowerCase().includes(q) ||
-          d.specialization.toLowerCase().includes(q) ||
-          d.department.toLowerCase().includes(q)
-      )
-      .slice(0, 2)
-      .map((d) => ({
-        tag: 'Doctor',
-        title: d.name,
-        sub: `${d.specialization} · ${d.department}`,
-        path: '/doctors',
-      }));
+    const matchedBeds = canViewBeds
+      ? beds
+          .filter(
+            (b) =>
+              isWardAssigned(b.wardId) &&
+              (b.bedNumber.toLowerCase().includes(q) ||
+                b.wardName.toLowerCase().includes(q) ||
+                (b.patientName && b.patientName.toLowerCase().includes(q)))
+          )
+          .slice(0, 3)
+          .map((b) => ({
+            tag: 'Bed',
+            title: `Bed ${b.bedNumber} — ${b.wardName}`,
+            sub: `${b.status}${b.patientName ? ` · ${b.patientName}` : ''}`,
+            path: '/beds',
+          }))
+      : [];
 
-    const matchedEquipment = equipment
-      .filter(
-        (e) =>
-          e.name.toLowerCase().includes(q) ||
-          e.assetTag.toLowerCase().includes(q) ||
-          e.assignedWard.toLowerCase().includes(q)
-      )
-      .slice(0, 2)
-      .map((e) => ({
-        tag: 'Equipment',
-        title: `${e.name} (${e.assetTag})`,
-        sub: `${e.availability} · ${e.assignedWard}`,
-        path: '/equipment',
-      }));
+    const matchedDoctors = canViewDoctors
+      ? doctors
+          .filter(
+            (d) =>
+              d.name.toLowerCase().includes(q) ||
+              d.specialization.toLowerCase().includes(q) ||
+              d.department.toLowerCase().includes(q)
+          )
+          .slice(0, 2)
+          .map((d) => ({
+            tag: 'Doctor',
+            title: d.name,
+            sub: `${d.specialization} · ${d.department}`,
+            path: '/doctors',
+          }))
+      : [];
+
+    const matchedEquipment = canViewEquipment
+      ? equipment
+          .filter((e) => {
+            if (!isAdmin) {
+              const matchesAssignedWard = wards.some(
+                (w) =>
+                  isWardAssigned(w.id) &&
+                  (w.name === e.assignedWard ||
+                    e.assignedWard === 'Central Biomedical Pool')
+              );
+              if (!matchesAssignedWard) return false;
+            }
+            return (
+              e.name.toLowerCase().includes(q) ||
+              e.assetTag.toLowerCase().includes(q) ||
+              e.assignedWard.toLowerCase().includes(q)
+            );
+          })
+          .slice(0, 2)
+          .map((e) => ({
+            tag: 'Equipment',
+            title: `${e.name} (${e.assetTag})`,
+            sub: `${e.availability} · ${e.assignedWard}`,
+            path: '/equipment',
+          }))
+      : [];
 
     return [
       ...matchedPatients,
@@ -296,14 +450,46 @@ export const AppLayout: React.FC<{ children: React.ReactNode }> = ({
       ...matchedDoctors,
       ...matchedEquipment,
     ].slice(0, 7);
-  }, [searchQuery, patients, doctors, beds, equipment]);
+  }, [
+    searchQuery,
+    patients,
+    doctors,
+    beds,
+    equipment,
+    wards,
+    isAdmin,
+    hasPermission,
+    isWardAssigned,
+  ]);
 
-  const criticalWaiting = waitingQueue.filter(
-    (w) => w.acuity === 'Critical' || w.acuity === 'High'
-  );
+  const criticalWaiting = useMemo(() => {
+    if (!hasPermission('allocate_beds') && !isAdmin) return [];
+    return waitingQueue.filter(
+      (w) =>
+        (w.acuity === 'Critical' || w.acuity === 'High') &&
+        (isAdmin ||
+          wards.some(
+            (ward) =>
+              isWardAssigned(ward.id) &&
+              ward.type === w.requiredWardType
+          ))
+    );
+  }, [waitingQueue, hasPermission, isAdmin, wards, isWardAssigned]);
+
   const availableBedsCount = useMemo(
-    () => beds.filter((b) => b.status === 'Available').length,
-    [beds]
+    () =>
+      beds.filter(
+        (b) => b.status === 'Available' && isWardAssigned(b.wardId)
+      ).length,
+    [beds, isWardAssigned]
+  );
+
+  const cleaningBedsCount = useMemo(
+    () =>
+      beds.filter(
+        (b) => b.status === 'Cleaning' && isWardAssigned(b.wardId)
+      ).length,
+    [beds, isWardAssigned]
   );
 
   return (
@@ -409,9 +595,6 @@ export const AppLayout: React.FC<{ children: React.ReactNode }> = ({
               <div className="space-y-1">
                 {group.items.map((item) => {
                   const Icon = item.icon;
-                  const restricted =
-                    item.requiredPermission &&
-                    !hasPermission(item.requiredPermission);
 
                   return (
                     <NavLink
@@ -424,16 +607,12 @@ export const AppLayout: React.FC<{ children: React.ReactNode }> = ({
                           return `group flex items-center justify-between rounded-xl px-3 py-2.5 lg:py-2 text-xs transition-all whitespace-nowrap ${
                             isActive
                               ? 'bg-[#F5E9E8] text-[#4E2A42] font-bold shadow-sm border-l-4 border-[#E9B9A7]'
-                              : restricted
-                              ? 'text-white/75 hover:bg-white/10 hover:text-white font-medium'
                               : 'text-[#FAF1E8] hover:bg-white/15 hover:text-white font-medium'
                           }`;
                         }
                         return `group flex items-center justify-between rounded-xl px-3 py-2.5 lg:py-2 text-xs transition-all whitespace-nowrap ${
                           isActive
                             ? 'bg-gradient-to-r from-[#355CD6] to-[#4A7BF7] text-white font-bold shadow-sm border-l-4 border-white'
-                            : restricted
-                            ? 'text-[#DCE6FA]/75 hover:bg-[#202B52] hover:text-white font-medium'
                             : 'text-[#F0F4FC] hover:bg-[#24325F] hover:text-white font-medium'
                         }`;
                       }}
@@ -444,16 +623,7 @@ export const AppLayout: React.FC<{ children: React.ReactNode }> = ({
                           <span className="truncate">{item.label}</span>
                         )}
                       </div>
-                      {showSidebarLabels && restricted && (
-                        <span
-                          className="ml-2 inline-flex items-center rounded-md bg-white/15 px-1.5 py-0.5 text-[9px] font-mono font-semibold text-white/90"
-                          title="Requires Administrator Role"
-                        >
-                          Admin
-                        </span>
-                      )}
                       {showSidebarLabels &&
-                        !restricted &&
                         item.badgeCount !== undefined &&
                         item.badgeCount > 0 && (
                           <span
@@ -675,7 +845,7 @@ export const AppLayout: React.FC<{ children: React.ReactNode }> = ({
                 </span>
               </div>
 
-              {/* Urgent Allocation Notifications */}
+              {/* Urgent Allocation / Ward Alerts Bell */}
               <div className="relative">
                 <button
                   onClick={() => {
@@ -688,16 +858,20 @@ export const AppLayout: React.FC<{ children: React.ReactNode }> = ({
                       ? 'border-[#D9B9C8] bg-[#FFFDFB] text-[#3D3440] hover:bg-[#F5E9E8]'
                       : 'border-[#D5E0F2] bg-white text-[#252D43] hover:bg-[#E9EFF8]'
                   }`}
-                  aria-label="Urgent Waiting Queue"
+                  aria-label="Clinical Notifications"
                 >
                   <Bell className="h-4 w-4" />
-                  {criticalWaiting.length > 0 && (
+                  {(criticalWaiting.length > 0 ||
+                    (currentUser?.role === 'Ward Staff' &&
+                      cleaningBedsCount > 0)) && (
                     <span
                       className={`absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-bold text-white font-mono ${
                         isBlossom ? 'bg-[#754C68]' : 'bg-[#C4382B]'
                       }`}
                     >
-                      {criticalWaiting.length}
+                      {hasPermission('allocate_beds') || isAdmin
+                        ? criticalWaiting.length
+                        : cleaningBedsCount}
                     </span>
                   )}
                 </button>
@@ -712,49 +886,89 @@ export const AppLayout: React.FC<{ children: React.ReactNode }> = ({
                   >
                     <div className="flex items-center justify-between pb-2.5 border-b border-[#C5D3EB]">
                       <span className="text-xs font-bold text-[#1A2130]">
-                        Priority Waiting List ({waitingQueue.length})
+                        {hasPermission('allocate_beds') || isAdmin
+                          ? `Priority Waiting List (${scopedWaitingCount})`
+                          : `Assigned Ward Alerts (${cleaningBedsCount} Sanitizing)`}
                       </span>
                       <button
-                        onClick={() => navigate('/allocation')}
+                        onClick={() =>
+                          navigate(
+                            hasPermission('allocate_beds')
+                              ? '/allocation'
+                              : '/alerts'
+                          )
+                        }
                         className={`text-xs font-bold hover:underline cursor-pointer ${
                           isBlossom ? 'text-[#754C68]' : 'text-[#2850C8]'
                         }`}
                       >
-                        Allocate Beds
+                        {hasPermission('allocate_beds')
+                          ? 'Allocate Beds'
+                          : 'View Alerts'}
                       </button>
                     </div>
                     <div className="mt-2 space-y-2 max-h-60 overflow-y-auto">
-                      {waitingQueue.map((w) => (
+                      {hasPermission('allocate_beds') || isAdmin ? (
+                        waitingQueue
+                          .filter(
+                            (w) =>
+                              isAdmin ||
+                              wards.some(
+                                (ward) =>
+                                  isWardAssigned(ward.id) &&
+                                  ward.type === w.requiredWardType
+                              )
+                          )
+                          .map((w) => (
+                            <div
+                              key={w.id}
+                              onClick={() => navigate('/allocation')}
+                              className={`cursor-pointer rounded-xl p-2.5 transition-colors border ${
+                                isBlossom
+                                  ? 'bg-[#F5E9E8] border-[#D9B9C8] hover:bg-[#EAE2F3]'
+                                  : 'bg-[#E9EFF8]/85 border-[#C5D3EB] hover:bg-[#E8E4FF]'
+                              }`}
+                            >
+                              <div className="flex items-center justify-between text-xs font-bold text-[#1A2130]">
+                                <span>{w.patientName}</span>
+                                <span
+                                  className={`font-mono font-extrabold ${
+                                    isBlossom
+                                      ? 'text-[#754C68]'
+                                      : 'text-[#C4382B]'
+                                  }`}
+                                >
+                                  {w.acuity}
+                                </span>
+                              </div>
+                              <div className="text-[11px] text-[#414C66] font-medium truncate">
+                                Needs {w.requiredWardType} · {w.diagnosis}
+                              </div>
+                            </div>
+                          ))
+                      ) : (
                         <div
-                          key={w.id}
-                          onClick={() => navigate('/allocation')}
+                          onClick={() => navigate('/beds')}
                           className={`cursor-pointer rounded-xl p-2.5 transition-colors border ${
                             isBlossom
                               ? 'bg-[#F5E9E8] border-[#D9B9C8] hover:bg-[#EAE2F3]'
                               : 'bg-[#E9EFF8]/85 border-[#C5D3EB] hover:bg-[#E8E4FF]'
                           }`}
                         >
-                          <div className="flex items-center justify-between text-xs font-bold text-[#1A2130]">
-                            <span>{w.patientName}</span>
-                            <span
-                              className={`font-mono font-extrabold ${
-                                isBlossom ? 'text-[#754C68]' : 'text-[#C4382B]'
-                              }`}
-                            >
-                              {w.acuity}
-                            </span>
+                          <div className="text-xs font-bold text-[#1A2130]">
+                            {cleaningBedsCount} bed(s) awaiting sanitization
                           </div>
-                          <div className="text-[11px] text-[#414C66] font-medium truncate">
-                            Needs {w.requiredWardType} · {w.diagnosis}
+                          <div className="text-[11px] text-[#414C66] mt-0.5 truncate">
+                            Assigned: {assignedWardNames.join(', ')}
                           </div>
                         </div>
-                      ))}
+                      )}
                     </div>
                   </div>
                 )}
               </div>
 
-              {/* Staff Role & Session Menu */}
+              {/* Authenticated Staff Profile & Assignment Menu */}
               {currentUser && (
                 <div className="relative">
                   <button
@@ -763,72 +977,99 @@ export const AppLayout: React.FC<{ children: React.ReactNode }> = ({
                       setNotifOpen(false);
                       setMobileSearchOpen(false);
                     }}
-                    className={`flex items-center gap-1.5 rounded-xl px-2.5 sm:px-3 py-1.5 text-left text-white transition-colors cursor-pointer ${
+                    className={`flex items-center gap-2 rounded-xl px-2.5 sm:px-3 py-1.5 text-left text-white transition-colors cursor-pointer ${
                       isBlossom
                         ? 'bg-[#754C68] hover:bg-[#5E3B53]'
                         : 'bg-[#111A35] hover:bg-[#202B52]'
                     }`}
                   >
-                    <span className="flex h-5 w-5 sm:hidden items-center justify-center rounded-full bg-white/20 text-[10px] font-bold">
+                    <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-white/20 text-[10px] font-bold">
                       {currentUser.name.charAt(0)}
                     </span>
-                    <span className="hidden sm:inline text-xs font-semibold whitespace-nowrap">
-                      {currentUser.role}
-                    </span>
+                    <div className="hidden sm:block leading-tight">
+                      <div className="text-[11px] font-bold whitespace-nowrap">
+                        {currentUser.name}
+                      </div>
+                      <div className="text-[10px] opacity-85 whitespace-nowrap">
+                        {currentUser.role}
+                        {!isAdmin && assignedWardNames.length > 0
+                          ? ` · ${assignedWardNames[0].split(' ')[0]}`
+                          : ''}
+                      </div>
+                    </div>
                   </button>
 
                   {profileOpen && (
                     <div
-                      className={`fixed sm:absolute right-3 left-3 sm:left-auto sm:right-0 top-[68px] sm:top-auto sm:mt-2 sm:w-72 rounded-2xl border p-4 shadow-xl z-50 space-y-3 text-xs ${
+                      className={`fixed sm:absolute right-3 left-3 sm:left-auto sm:right-0 top-[68px] sm:top-auto sm:mt-2 sm:w-80 rounded-2xl border p-4 shadow-xl z-50 space-y-3 text-xs ${
                         isBlossom
                           ? 'border-[#D9B9C8] bg-[#FFFDFB]'
                           : 'border-[#D5E0F2] bg-white'
                       }`}
                     >
-                      <div className="border-b border-[#D9B9C8]/50 pb-3">
-                        <div className="font-bold">{currentUser.name}</div>
-                        <div className="opacity-75">{currentUser.email}</div>
-                        <div
-                          className={`font-semibold mt-1 ${
-                            isBlossom ? 'text-[#754C68]' : 'text-[#4169E1]'
-                          }`}
-                        >
-                          Role: {currentUser.role} · {currentUser.department}
+                      <div className="border-b border-[#D9B9C8]/50 pb-3 space-y-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-bold text-sm">
+                            {currentUser.name}
+                          </span>
+                          <span
+                            className={`rounded-md px-2 py-0.5 text-[10px] font-bold ${
+                              isBlossom
+                                ? 'bg-[#EAE2F3] text-[#754C68]'
+                                : 'bg-[#E9EFF8] text-[#2850C8]'
+                            }`}
+                          >
+                            {currentUser.role}
+                          </span>
                         </div>
+                        <div className="opacity-75">{currentUser.email}</div>
+                        <div className="text-[11px] font-medium opacity-85">
+                          {currentUser.title} · {currentUser.department}
+                        </div>
+                        {currentUser.assignedShift && (
+                          <div className="text-[11px] font-mono opacity-80">
+                            Shift: {currentUser.assignedShift}
+                          </div>
+                        )}
                       </div>
 
                       <div className="space-y-1.5">
-                        <div className="text-[11px] font-semibold opacity-75 flex items-center gap-1">
-                          <Sparkles className="h-3 w-3 text-[#B98CA7]" />
-                          <span>Quick Demo Role Switch:</span>
+                        <div className="text-[11px] font-bold uppercase tracking-wider opacity-70">
+                          Assigned Ward Scope
                         </div>
-                        {(
-                          [
-                            'Administrator',
-                            'Admission Staff',
-                            'Ward Staff',
-                          ] as StaffRole[]
-                        ).map((r) => (
-                          <button
-                            key={r}
-                            onClick={() => {
-                              loginWithDemoRole(r);
-                              setProfileOpen(false);
-                            }}
-                            className={`w-full rounded-xl px-3 py-1.5 text-left font-medium transition-colors cursor-pointer ${
-                              currentUser.role === r
-                                ? isBlossom
-                                  ? 'bg-[#EAE2F3] text-[#754C68] font-bold'
-                                  : 'bg-[#E8E4FF] text-[#4169E1] font-bold'
-                                : isBlossom
-                                ? 'hover:bg-[#F5E9E8]'
-                                : 'hover:bg-[#E9EFF8]'
-                            }`}
-                          >
-                            Switch to {r}
-                          </button>
-                        ))}
+                        <div className="flex flex-wrap gap-1.5">
+                          {assignedWardNames.map((wName) => (
+                            <span
+                              key={wName}
+                              className={`rounded-lg px-2 py-1 text-[11px] font-semibold ${
+                                isBlossom
+                                  ? 'bg-[#F5E9E8] text-[#754C68]'
+                                  : 'bg-[#E9EFF8] text-[#202B52]'
+                              }`}
+                            >
+                              {wName}
+                            </span>
+                          ))}
+                        </div>
                       </div>
+
+                      {isAdmin && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setProfileOpen(false);
+                            navigate('/staff');
+                          }}
+                          className={`w-full flex items-center justify-center gap-1.5 rounded-xl border py-2 font-semibold transition-colors cursor-pointer ${
+                            isBlossom
+                              ? 'border-[#D9B9C8] bg-[#FAF1E8] text-[#754C68] hover:bg-[#F5E9E8]'
+                              : 'border-[#D5E0F2] bg-[#F4F7FC] text-[#2850C8] hover:bg-[#E9EFF8]'
+                          }`}
+                        >
+                          <ShieldCheck className="h-3.5 w-3.5" />
+                          <span>Manage Staff &amp; Ward Assignments</span>
+                        </button>
+                      )}
 
                       <div className="pt-2 border-t border-[#D9B9C8]/50">
                         <button
@@ -840,7 +1081,7 @@ export const AppLayout: React.FC<{ children: React.ReactNode }> = ({
                           }`}
                         >
                           <LogOut className="h-3.5 w-3.5" />
-                          <span>Sign Out of Hospital Console</span>
+                          <span>Sign Out / Switch Staff Account</span>
                         </button>
                       </div>
                     </div>
@@ -929,7 +1170,7 @@ export const AppLayout: React.FC<{ children: React.ReactNode }> = ({
           {children}
         </main>
 
-        {/* Mobile Bottom Quick-Navigation Dock */}
+        {/* Mobile Bottom Quick-Navigation Dock (Role-Scoped) */}
         <nav
           aria-label="Mobile Quick Navigation"
           className={`lg:hidden fixed bottom-0 inset-x-0 z-30 border-t backdrop-blur-md px-2 py-1.5 no-print ${
@@ -972,23 +1213,43 @@ export const AppLayout: React.FC<{ children: React.ReactNode }> = ({
               <span>Beds ({availableBedsCount})</span>
             </NavLink>
 
-            <NavLink
-              to="/allocation"
-              className={({ isActive }) =>
-                `flex flex-col items-center justify-center rounded-xl py-1.5 text-[10px] font-bold transition-colors ${
-                  isActive
-                    ? isBlossom
-                      ? 'bg-[#754C68] text-white shadow-xs'
-                      : 'bg-[#2850C8] text-white shadow-xs'
-                    : isBlossom
-                    ? 'bg-[#EAE2F3]/80 text-[#754C68]'
-                    : 'bg-[#E8E4FF]/80 text-[#2850C8]'
-                }`
-              }
-            >
-              <CheckSquare className="h-4 w-4 mb-0.5" />
-              <span>Allocate</span>
-            </NavLink>
+            {hasPermission('allocate_beds') ? (
+              <NavLink
+                to="/allocation"
+                className={({ isActive }) =>
+                  `flex flex-col items-center justify-center rounded-xl py-1.5 text-[10px] font-bold transition-colors ${
+                    isActive
+                      ? isBlossom
+                        ? 'bg-[#754C68] text-white shadow-xs'
+                        : 'bg-[#2850C8] text-white shadow-xs'
+                      : isBlossom
+                      ? 'bg-[#EAE2F3]/80 text-[#754C68]'
+                      : 'bg-[#E8E4FF]/80 text-[#2850C8]'
+                  }`
+                }
+              >
+                <CheckSquare className="h-4 w-4 mb-0.5" />
+                <span>Allocate</span>
+              </NavLink>
+            ) : (
+              <NavLink
+                to="/discharges"
+                className={({ isActive }) =>
+                  `flex flex-col items-center justify-center rounded-xl py-1.5 text-[10px] font-bold transition-colors ${
+                    isActive
+                      ? isBlossom
+                        ? 'bg-[#754C68] text-white shadow-xs'
+                        : 'bg-[#2850C8] text-white shadow-xs'
+                      : isBlossom
+                      ? 'bg-[#EAE2F3]/80 text-[#754C68]'
+                      : 'bg-[#E8E4FF]/80 text-[#2850C8]'
+                  }`
+                }
+              >
+                <DischargeIcon className="h-4 w-4 mb-0.5" />
+                <span>Discharges</span>
+              </NavLink>
+            )}
 
             <NavLink
               to="/patients"

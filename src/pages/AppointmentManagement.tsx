@@ -10,7 +10,9 @@ import {
   X,
 } from 'lucide-react';
 import { useHospital } from '../context/HospitalContext';
+import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
+import { AccessDeniedPanel } from '../components/common/LuxeMedicalArtwork';
 import {
   AppointmentStatus,
   AppointmentType,
@@ -42,7 +44,9 @@ export const AppointmentManagement: React.FC = () => {
     updateAppointmentStatus,
     rescheduleAppointment,
   } = useHospital();
+  const { hasPermission } = useAuth();
   const { isBlossom } = useTheme();
+  const canManageAppointments = hasPermission('manage_appointments');
 
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'All' | AppointmentStatus>('All');
@@ -139,6 +143,12 @@ export const AppointmentManagement: React.FC = () => {
     }
     setRescheduleTarget(null);
   };
+
+  if (!canManageAppointments) {
+    return (
+      <AccessDeniedPanel requiredRoleLabel="Admission Staff or Administrator" />
+    );
+  }
 
   return (
     <div className="space-y-6">

@@ -1,6 +1,9 @@
 node_modules/
 build/
 dist/
+target/
+java-backend/target/
+*.class
 coverage/
 .DS_Store
 *.log

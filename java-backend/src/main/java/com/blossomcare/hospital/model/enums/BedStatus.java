@@ -1,5 +1,8 @@
 package com.blossomcare.hospital.model.enums;
 
+import com.fasterxml.jackson.annotation.JsonCreator;
+import com.fasterxml.jackson.annotation.JsonValue;
+
 /**
  * Represents the operational status of a hospital bed in the Blossom Care platform.
  */
@@ -17,6 +20,7 @@ public enum BedStatus {
         this.allocatable = allocatable;
     }
 
+    @JsonValue
     public String getDisplayName() {
         return displayName;
     }
@@ -28,6 +32,7 @@ public enum BedStatus {
         return allocatable;
     }
 
+    @JsonCreator
     public static BedStatus fromString(String value) {
         if (value == null || value.isBlank()) {
             throw new IllegalArgumentException("Bed status cannot be null or empty.");

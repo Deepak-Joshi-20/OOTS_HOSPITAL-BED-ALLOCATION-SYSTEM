@@ -10,6 +10,7 @@ import {
   ArrowRight,
 } from 'lucide-react';
 import { useHospital } from '../context/HospitalContext';
+import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 
 interface HospitalAlertItem {
@@ -26,38 +27,72 @@ interface HospitalAlertItem {
 export const Alerts: React.FC = () => {
   const { waitingQueue, beds, wards, equipment, updateBedStatus, updateEquipmentStatus } =
     useHospital();
+  const { currentUser, hasPermission, isWardAssigned } = useAuth();
   const { isBlossom } = useTheme();
   const navigate = useNavigate();
+
+  const isAdmin = currentUser?.role === 'Administrator';
+  const canAllocate = hasPermission('allocate_beds') || isAdmin;
+  const canUpdateBeds = hasPermission('update_bed_status') || isAdmin;
+  const canManageEquip = hasPermission('manage_equipment') || isAdmin;
 
   const [categoryFilter, setCategoryFilter] = useState<
     'All' | HospitalAlertItem['category']
   >('All');
 
+  const scopedWards = useMemo(
+    () => wards.filter((w) => isWardAssigned(w.id)),
+    [wards, isWardAssigned]
+  );
+
+  const scopedBeds = useMemo(
+    () => beds.filter((b) => isWardAssigned(b.wardId)),
+    [beds, isWardAssigned]
+  );
+
+  const scopedEquipment = useMemo(() => {
+    if (isAdmin) return equipment;
+    return equipment.filter((eq) =>
+      scopedWards.some(
+        (w) =>
+          w.name === eq.assignedWard ||
+          eq.assignedWard === 'Central Biomedical Pool'
+      )
+    );
+  }, [equipment, scopedWards, isAdmin]);
+
   const hospitalAlerts = useMemo<HospitalAlertItem[]>(() => {
     const list: HospitalAlertItem[] = [];
 
-    // 1. Critical & High Acuity Waiting Queue Alerts
-    waitingQueue
-      .filter((w) => w.acuity === 'Critical' || w.acuity === 'High')
-      .forEach((w) => {
-        list.push({
-          id: `ALT-WAIT-${w.id}`,
-          category: 'Critical Placement',
-          severity: w.acuity === 'Critical' ? 'Urgent' : 'Elevated',
-          title: `${w.acuity} Acuity Placement Required · ${w.patientName}`,
-          description: `${w.diagnosis} — Requires ${w.requiredWardType} bed${
-            w.needsVentilator ? ' with Mechanical Ventilator' : ''
-          }${w.needsIsolation ? ' & Isolation Suite' : ''} (Priority Score: ${
-            w.priorityScore
-          }).`,
-          targetPath: '/allocation',
-          actionLabel: 'Open Bed Allocation',
-          timestamp: w.requestedAt,
+    // 1. Critical & High Acuity Waiting Queue Alerts (Admission / Admin)
+    if (canAllocate) {
+      const assignedTypes = new Set(scopedWards.map((w) => w.type));
+      waitingQueue
+        .filter(
+          (w) =>
+            (w.acuity === 'Critical' || w.acuity === 'High') &&
+            (isAdmin || assignedTypes.has(w.requiredWardType))
+        )
+        .forEach((w) => {
+          list.push({
+            id: `ALT-WAIT-${w.id}`,
+            category: 'Critical Placement',
+            severity: w.acuity === 'Critical' ? 'Urgent' : 'Elevated',
+            title: `${w.acuity} Acuity Placement Required · ${w.patientName}`,
+            description: `${w.diagnosis} — Requires ${w.requiredWardType} bed${
+              w.needsVentilator ? ' with Mechanical Ventilator' : ''
+            }${w.needsIsolation ? ' & Isolation Suite' : ''} (Priority Score: ${
+              w.priorityScore
+            }).`,
+            targetPath: '/allocation',
+            actionLabel: 'Open Bed Allocation',
+            timestamp: w.requestedAt,
+          });
         });
-      });
+    }
 
-    // 2. High Ward Occupancy Alerts
-    wards.forEach((ward) => {
+    // 2. High Ward Occupancy Alerts (Scoped to assigned wards)
+    scopedWards.forEach((ward) => {
       const wardBeds = beds.filter((b) => b.wardId === ward.id);
       const occupied = wardBeds.filter((b) => b.status === 'Occupied').length;
       const pct =
@@ -76,52 +111,66 @@ export const Alerts: React.FC = () => {
       }
     });
 
-    // 3. Bed Sanitization & Maintenance Turnover Alerts
-    beds
-      .filter((b) => b.status === 'Cleaning' || b.status === 'Maintenance')
-      .forEach((bed) => {
-        list.push({
-          id: `ALT-BED-${bed.id}`,
-          category: 'Bed Sanitization',
-          severity: bed.status === 'Maintenance' ? 'Elevated' : 'Info',
-          title: `Bed ${bed.bedNumber} (${bed.wardName}) — ${bed.status}`,
-          description: `Unit is currently marked "${bed.status}" (Last sanitized: ${bed.lastSanitized}). Mark available once environmental turnover completes.`,
-          targetPath: '/beds',
-          actionLabel: 'Manage Bed Status',
-          timestamp: bed.lastSanitized,
+    // 3. Bed Sanitization & Maintenance Turnover Alerts (Ward Staff / Admin)
+    if (canUpdateBeds) {
+      scopedBeds
+        .filter((b) => b.status === 'Cleaning' || b.status === 'Maintenance')
+        .forEach((bed) => {
+          list.push({
+            id: `ALT-BED-${bed.id}`,
+            category: 'Bed Sanitization',
+            severity: bed.status === 'Maintenance' ? 'Elevated' : 'Info',
+            title: `Bed ${bed.bedNumber} (${bed.wardName}) — ${bed.status}`,
+            description: `Unit is currently marked "${bed.status}" (Last sanitized: ${bed.lastSanitized}). Mark available once environmental turnover completes.`,
+            targetPath: '/beds',
+            actionLabel: 'Manage Bed Status',
+            timestamp: bed.lastSanitized,
+          });
         });
-      });
+    }
 
-    // 4. Hospital Medical Equipment Calibration & Maintenance Alerts
-    equipment
-      .filter(
-        (eq) =>
-          eq.availability === 'Under Maintenance' ||
-          eq.condition === 'Needs Calibration'
-      )
-      .forEach((eq) => {
-        list.push({
-          id: `ALT-EQ-${eq.id}`,
-          category: 'Equipment Service',
-          severity: 'Elevated',
-          title: `Equipment Service Alert · ${eq.name} (${eq.assetTag})`,
-          description: `Assigned to ${eq.assignedWard} — Status: ${eq.availability}, Condition: ${eq.condition}. Next scheduled calibration: ${eq.nextCalibrationDate}.`,
-          targetPath: '/equipment',
-          actionLabel: 'Review Equipment',
-          timestamp: eq.nextCalibrationDate,
+    // 4. Hospital Medical Equipment Calibration & Maintenance Alerts (Ward Staff / Admin)
+    if (canManageEquip) {
+      scopedEquipment
+        .filter(
+          (eq) =>
+            eq.availability === 'Under Maintenance' ||
+            eq.condition === 'Needs Calibration'
+        )
+        .forEach((eq) => {
+          list.push({
+            id: `ALT-EQ-${eq.id}`,
+            category: 'Equipment Service',
+            severity: 'Elevated',
+            title: `Equipment Service Alert · ${eq.name} (${eq.assetTag})`,
+            description: `Assigned to ${eq.assignedWard} — Status: ${eq.availability}, Condition: ${eq.condition}. Next scheduled calibration: ${eq.nextCalibrationDate}.`,
+            targetPath: '/equipment',
+            actionLabel: 'Review Equipment',
+            timestamp: eq.nextCalibrationDate,
+          });
         });
-      });
+    }
 
     return list;
-  }, [waitingQueue, wards, beds, equipment]);
+  }, [
+    waitingQueue,
+    beds,
+    scopedWards,
+    scopedBeds,
+    scopedEquipment,
+    isAdmin,
+    canAllocate,
+    canUpdateBeds,
+    canManageEquip,
+  ]);
 
   const filteredAlerts = useMemo(() => {
     if (categoryFilter === 'All') return hospitalAlerts;
     return hospitalAlerts.filter((a) => a.category === categoryFilter);
   }, [hospitalAlerts, categoryFilter]);
 
-  const cleaningBedsCount = beds.filter((b) => b.status === 'Cleaning').length;
-  const serviceEqCount = equipment.filter(
+  const cleaningBedsCount = scopedBeds.filter((b) => b.status === 'Cleaning').length;
+  const serviceEqCount = scopedEquipment.filter(
     (e) =>
       e.availability === 'Under Maintenance' ||
       e.condition === 'Needs Calibration'
@@ -146,28 +195,32 @@ export const Alerts: React.FC = () => {
             Hospital Operational &amp; Equipment Service Alerts
           </h1>
           <p className="text-xs sm:text-sm text-white/85 mt-1 font-medium">
-            Monitor priority ICU bed placement requests, high ward occupancy warnings, sanitization turnover, and biomedical equipment calibration alerts.
+            {isAdmin
+              ? 'Monitor priority ICU bed placement requests, high ward occupancy warnings, sanitization turnover, and biomedical equipment calibration alerts.'
+              : `Scoped to ${scopedWards
+                  .map((w) => w.name)
+                  .join(', ')} · ${currentUser?.role} Alert Feed.`}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {cleaningBedsCount > 0 && (
+          {canUpdateBeds && cleaningBedsCount > 0 && (
             <button
               onClick={() => {
-                beds
+                scopedBeds
                   .filter((b) => b.status === 'Cleaning')
                   .forEach((b) => updateBedStatus(b.id, 'Available'));
               }}
               className="inline-flex items-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 px-3.5 py-2 text-xs font-bold text-white cursor-pointer"
             >
               <CheckCircle2 className="h-4 w-4" />
-              <span>Complete All Sanitization ({cleaningBedsCount})</span>
+              <span>Complete Assigned Sanitization ({cleaningBedsCount})</span>
             </button>
           )}
-          {serviceEqCount > 0 && (
+          {canManageEquip && serviceEqCount > 0 && (
             <button
               onClick={() => {
-                equipment
+                scopedEquipment
                   .filter(
                     (e) =>
                       e.availability === 'Under Maintenance' ||

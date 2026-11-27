@@ -1,9 +1,14 @@
 package com.blossomcare.hospital.service;
 
+import com.blossomcare.hospital.aspect.ClinicalAudit;
+import com.blossomcare.hospital.event.BedAllocatedEvent;
+import com.blossomcare.hospital.event.PatientDischargedEvent;
 import com.blossomcare.hospital.exception.BedUnavailableException;
 import com.blossomcare.hospital.exception.EntityNotFoundException;
 import com.blossomcare.hospital.exception.InvalidAllocationRequestException;
+import com.blossomcare.hospital.exception.PatientNotFoundException;
 import com.blossomcare.hospital.exception.UnauthorizedStaffActionException;
+import com.blossomcare.hospital.exception.WardNotFoundException;
 import com.blossomcare.hospital.model.Admission;
 import com.blossomcare.hospital.model.AllocationRequest;
 import com.blossomcare.hospital.model.AuditLogEntry;
@@ -11,6 +16,7 @@ import com.blossomcare.hospital.model.Bed;
 import com.blossomcare.hospital.model.DischargeRecord;
 import com.blossomcare.hospital.model.ICUBed;
 import com.blossomcare.hospital.model.Patient;
+import com.blossomcare.hospital.model.Staff;
 import com.blossomcare.hospital.model.Ward;
 import com.blossomcare.hospital.model.enums.AcuityLevel;
 import com.blossomcare.hospital.model.enums.BedStatus;
@@ -18,6 +24,9 @@ import com.blossomcare.hospital.model.enums.DischargeOutcome;
 import com.blossomcare.hospital.model.enums.PatientStatus;
 import com.blossomcare.hospital.model.enums.StaffRole;
 import com.blossomcare.hospital.model.enums.WardType;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -26,36 +35,36 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.locks.ReentrantReadWriteLock;
 import java.util.stream.Collectors;
 
 /**
- * Core domain service orchestrating the Intelligent Hospital Bed Allocation System
+ * Spring-managed domain service orchestrating the Intelligent Hospital Bed Allocation System
  * for the Blossom Care platform.
  *
- * <p>Key Object-Oriented Responsibilities &amp; Techniques Demonstrated:</p>
+ * <p>Advanced Java &amp; Spring Boot Techniques Demonstrated:</p>
  * <ul>
- *   <li><b>Abstraction &amp; Dependency Inversion</b>: Delegates bed compatibility scoring
- *       and suitability validation to the {@link BedAllocationPolicy} interface.</li>
- *   <li><b>Polymorphism (Dynamic &amp; Static)</b>:
- *       <ul>
- *         <li><i>Runtime Polymorphism</i>: Operates on abstract {@link Bed} references that
- *             resolve dynamically to {@link ICUBed} or {@link com.blossomcare.hospital.model.GeneralBed}.</li>
- *         <li><i>Compile-Time Polymorphism (Method Overloading)</i>: Provides overloaded
- *             {@code allocateBed(...)} and {@code dischargePatient(...)} methods for standard,
- *             staff-override, and role-authenticated clinical workflows.</li>
- *       </ul>
- *   </li>
- *   <li><b>Association &amp; Aggregation</b>: Coordinates {@link Ward}, {@link Bed},
- *       {@link Patient}, {@link AllocationRequest}, {@link Admission}, and {@link DischargeRecord}.</li>
- *   <li><b>Exception Handling</b>: Enforces clinical invariants using custom domain exceptions
- *       ({@link BedUnavailableException}, {@link InvalidAllocationRequestException},
- *       {@link EntityNotFoundException}, {@link UnauthorizedStaffActionException}).</li>
+ *   <li><b>Dependency Injection &amp; Strategy Pattern</b>: Injects {@link BedAllocationPolicy}
+ *       and {@link ApplicationEventPublisher} via Spring IoC.</li>
+ *   <li><b>Aspect-Oriented Programming (AOP)</b>: Annotated with {@link ClinicalAudit} for
+ *       transparent clinical timing and audit tracing via {@code ClinicalAuditAspect}.</li>
+ *   <li><b>Observer / Domain Events</b>: Publishes {@link BedAllocatedEvent} and
+ *       {@link PatientDischargedEvent} to Spring event listeners.</li>
+ *   <li><b>Concurrency Control</b>: Uses {@link ReentrantReadWriteLock}, {@link CopyOnWriteArrayList},
+ *       and {@link AtomicLong} for thread-safe in-memory state transitions.</li>
+ *   <li><b>Polymorphism (Dynamic &amp; Static)</b>: Overloaded {@code allocateBed(...)} and
+ *       {@code dischargePatient(...)} methods operating on polymorphic {@link Bed} subclasses.</li>
+ *   <li><b>Ward-Scoped RBAC Enforcement</b>: Validates both {@link StaffRole.Permission} and
+ *       {@link Staff#isAssignedToWard(String)} on staff-authenticated clinical mutations.</li>
  * </ul>
  */
+@Service
 public class AllocationService {
 
     private final BedAllocationPolicy allocationPolicy;
+    private final ApplicationEventPublisher eventPublisher;
     private final Map<String, Ward> wardsById;
     private final Map<String, Bed> bedsById;
     private final Map<String, Patient> patientsById;
@@ -64,27 +73,39 @@ public class AllocationService {
     private final List<DischargeRecord> dischargeRecords;
     private final List<AuditLogEntry> auditLogs;
     private final AtomicLong sequenceGenerator;
+    private final ReentrantReadWriteLock rwLock;
 
-    public AllocationService(BedAllocationPolicy allocationPolicy) {
+    @Autowired
+    public AllocationService(
+            BedAllocationPolicy allocationPolicy,
+            @Autowired(required = false) ApplicationEventPublisher eventPublisher
+    ) {
         if (allocationPolicy == null) {
             throw new IllegalArgumentException("BedAllocationPolicy cannot be null.");
         }
         this.allocationPolicy = allocationPolicy;
+        this.eventPublisher = eventPublisher;
         this.wardsById = new LinkedHashMap<>();
         this.bedsById = new LinkedHashMap<>();
         this.patientsById = new LinkedHashMap<>();
         this.waitingQueueByPatientId = new LinkedHashMap<>();
-        this.admissions = new ArrayList<>();
-        this.dischargeRecords = new ArrayList<>();
-        this.auditLogs = new ArrayList<>();
+        this.admissions = new CopyOnWriteArrayList<>();
+        this.dischargeRecords = new CopyOnWriteArrayList<>();
+        this.auditLogs = new CopyOnWriteArrayList<>();
         this.sequenceGenerator = new AtomicLong(1L);
+        this.rwLock = new ReentrantReadWriteLock();
+    }
+
+    public AllocationService(BedAllocationPolicy allocationPolicy) {
+        this(allocationPolicy, null);
     }
 
     /**
-     * Default constructor initialized with the standard {@link ClinicalBedAllocationPolicy}.
+     * Default constructor initialized with the standard {@link ClinicalBedAllocationPolicy}
+     * for standalone OOP unit tests and CLI execution.
      */
     public AllocationService() {
-        this(new ClinicalBedAllocationPolicy());
+        this(new ClinicalBedAllocationPolicy(), null);
     }
 
     // =========================================================================
@@ -95,46 +116,51 @@ public class AllocationService {
         if (ward == null) {
             throw new IllegalArgumentException("Ward cannot be null.");
         }
-        if (wardsById.containsKey(ward.getId())) {
-            throw new IllegalArgumentException("Ward with ID '" + ward.getId() + "' is already registered.");
+        rwLock.writeLock().lock();
+        try {
+            if (wardsById.containsKey(ward.getId())) {
+                throw new IllegalArgumentException("Ward with ID '" + ward.getId() + "' is already registered.");
+            }
+            wardsById.put(ward.getId(), ward);
+            for (Bed bed : ward.getBeds()) {
+                bedsById.put(bed.getId(), bed);
+            }
+            recordAudit("Ward Registered", "Ward", "System Admin",
+                    String.format("Registered %s (%s) on Floor %d.", ward.getName(), ward.getType(), ward.getFloor()));
+            return ward;
+        } finally {
+            rwLock.writeLock().unlock();
         }
-        wardsById.put(ward.getId(), ward);
-        for (Bed bed : ward.getBeds()) {
-            bedsById.put(bed.getId(), bed);
-        }
-        recordAudit("Ward Registered", "Ward", "System Admin",
-                String.format("Registered %s (%s) on Floor %d.", ward.getName(), ward.getType(), ward.getFloor()));
-        return ward;
     }
 
     public Bed registerBedInWard(String wardId, Bed bed) {
-        Ward ward = getWardById(wardId);
-        if (bed == null) {
-            throw new IllegalArgumentException("Bed cannot be null.");
+        rwLock.writeLock().lock();
+        try {
+            Ward ward = getWardById(wardId);
+            if (bed == null) {
+                throw new IllegalArgumentException("Bed cannot be null.");
+            }
+            if (bedsById.containsKey(bed.getId())) {
+                throw new IllegalArgumentException("Bed with ID '" + bed.getId() + "' already exists.");
+            }
+            ward.addBed(bed);
+            bedsById.put(bed.getId(), bed);
+            return bed;
+        } finally {
+            rwLock.writeLock().unlock();
         }
-        if (bedsById.containsKey(bed.getId())) {
-            throw new IllegalArgumentException("Bed with ID '" + bed.getId() + "' already exists.");
-        }
-        ward.addBed(bed);
-        bedsById.put(bed.getId(), bed);
-        return bed;
     }
 
     // =========================================================================
     // 2. PATIENT REGISTRATION & WAITING QUEUE MANAGEMENT
     // =========================================================================
 
-    /**
-     * Registers a patient and automatically places them in the priority-ranked waiting queue
-     * if their status is {@link PatientStatus#WAITING}.
-     */
+    @ClinicalAudit(action = "Register Patient Admission Request")
     public AllocationRequest registerPatientForAdmission(Patient patient, String requestedByStaff) {
         return registerPatientForAdmission(patient, LocalDateTime.now(), false, "", requestedByStaff);
     }
 
-    /**
-     * Overloaded registration method supporting custom arrival timestamps and override metadata.
-     */
+    @ClinicalAudit(action = "Register Patient Admission Request")
     public AllocationRequest registerPatientForAdmission(
             Patient patient,
             LocalDateTime requestedAt,
@@ -145,44 +171,50 @@ public class AllocationService {
         if (patient == null) {
             throw new IllegalArgumentException("Patient cannot be null.");
         }
-        patientsById.put(patient.getId(), patient);
+        rwLock.writeLock().lock();
+        try {
+            if (patientsById.containsKey(patient.getId())) {
+                throw new IllegalArgumentException("Patient with ID '" + patient.getId() + "' is already registered.");
+            }
+            patientsById.put(patient.getId(), patient);
 
-        long seq = sequenceGenerator.getAndIncrement();
-        String reqId = String.format("REQ-%04d", seq);
-        AllocationRequest request = new AllocationRequest(
-                reqId,
-                patient,
-                requestedAt,
-                seq,
-                staffOverride,
-                overrideReason,
-                requestedByStaff
-        );
-
-        if (patient.getStatus() == PatientStatus.WAITING) {
-            waitingQueueByPatientId.put(patient.getId(), request);
-            recordAudit(
-                    "Patient Added to Waiting Queue",
-                    "Admission",
-                    requestedByStaff != null ? requestedByStaff : "Admissions Desk",
-                    String.format("Registered %s (%s, Priority %d) requesting %s ward.",
-                            patient.getName(), patient.getAcuity(), patient.getPriorityScore(), patient.getRequiredWardType())
+            long seq = sequenceGenerator.getAndIncrement();
+            String reqId = String.format("REQ-%04d", seq);
+            AllocationRequest request = new AllocationRequest(
+                    reqId,
+                    patient,
+                    requestedAt,
+                    seq,
+                    staffOverride,
+                    overrideReason,
+                    requestedByStaff
             );
+
+            if (patient.getStatus() == PatientStatus.WAITING) {
+                waitingQueueByPatientId.put(patient.getId(), request);
+                recordAudit(
+                        "Patient Added to Waiting Queue",
+                        "Admission",
+                        requestedByStaff != null ? requestedByStaff : "Admissions Desk",
+                        String.format("Registered %s (%s, Priority %d) requesting %s ward.",
+                                patient.getName(), patient.getAcuity(), patient.getPriorityScore(), patient.getRequiredWardType())
+                );
+            }
+            return request;
+        } finally {
+            rwLock.writeLock().unlock();
         }
-        return request;
     }
 
-    /**
-     * Returns all waiting-list allocation requests sorted by descending priority score
-     * and FIFO arrival order for ties.
-     */
     public List<AllocationRequest> getPriorityOrderedWaitingQueue() {
-        return PriorityCalculator.sortWaitingQueue(new ArrayList<>(waitingQueueByPatientId.values()));
+        rwLock.readLock().lock();
+        try {
+            return PriorityCalculator.sortWaitingQueue(new ArrayList<>(waitingQueueByPatientId.values()));
+        } finally {
+            rwLock.readLock().unlock();
+        }
     }
 
-    /**
-     * Returns all waiting patients in priority order (highest priority first, FIFO tie-breaker).
-     */
     public List<Patient> getPriorityOrderedWaitingPatients() {
         return getPriorityOrderedWaitingQueue().stream()
                 .map(AllocationRequest::getPatient)
@@ -190,36 +222,29 @@ public class AllocationService {
     }
 
     // =========================================================================
-    // 3. BED AVAILABILITY & SUITABILITYRECOMMENDATIONS
+    // 3. BED AVAILABILITY & SUITABILITY RECOMMENDATIONS
     // =========================================================================
 
-    /**
-     * Ranks available beds for a specific patient using the configured {@link BedAllocationPolicy}.
-     */
     public List<Bed> getRecommendedBedsForPatient(String patientId) {
-        Patient patient = getPatientById(patientId);
-        return allocationPolicy.rankAvailableBedsForPatient(patient, new ArrayList<>(bedsById.values()));
+        rwLock.readLock().lock();
+        try {
+            Patient patient = getPatientById(patientId);
+            return allocationPolicy.rankAvailableBedsForPatient(patient, new ArrayList<>(bedsById.values()));
+        } finally {
+            rwLock.readLock().unlock();
+        }
     }
 
     // =========================================================================
-    // 4. BED ALLOCATION (METHOD OVERLOADING & POLYMORPHIC VALIDATION)
+    // 4. BED ALLOCATION (METHOD OVERLOADING, RBAC & POLYMORPHIC VALIDATION)
     // =========================================================================
 
-    /**
-     * Overloaded Method #1: Standard clinical bed allocation without staff override.
-     * Enforces strict ward/equipment suitability rules.
-     *
-     * @param patientId ID of the waiting patient
-     * @param bedId     ID or bed number of the target bed
-     * @return created {@link Admission} record
-     */
+    @ClinicalAudit(action = "Standard Bed Allocation")
     public Admission allocateBed(String patientId, String bedId) {
         return allocateBed(patientId, bedId, "Clinical Triage Engine", false, "");
     }
 
-    /**
-     * Overloaded Method #2: RBAC-checked bed allocation performed by a specific {@link StaffRole}.
-     */
+    @ClinicalAudit(action = "Role-Authenticated Bed Allocation")
     public Admission allocateBed(
             String patientId,
             String bedId,
@@ -238,17 +263,52 @@ public class AllocationService {
     }
 
     /**
-     * Overloaded Method #3: Full bed allocation with optional clinical staff override.
-     *
-     * <p>Validates:</p>
-     * <ol>
-     *   <li>Patient exists and is currently in {@link PatientStatus#WAITING} status.</li>
-     *   <li>Target bed exists and is in {@link BedStatus#AVAILABLE} status (throws {@link BedUnavailableException} otherwise).</li>
-     *   <li>Bed is clinically suitable for the patient (e.g., ICU vs General Bed rules, ventilator, isolation)
-     *       OR a valid {@code staffOverride} with a documented clinical reason is supplied
-     *       (throws {@link InvalidAllocationRequestException} otherwise).</li>
-     * </ol>
+     * Overloaded Method #3: Staff-scoped RBAC bed allocation verifying both
+     * {@link StaffRole.Permission#ALLOCATE_BEDS} AND assigned ward authorization.
      */
+    @ClinicalAudit(action = "Ward-Scoped Staff Bed Allocation")
+    public Admission allocateBed(
+            String patientId,
+            String bedId,
+            Staff staffMember,
+            boolean staffOverride,
+            String overrideReason
+    ) {
+        if (staffMember == null || !staffMember.canPerform(StaffRole.Permission.ALLOCATE_BEDS)) {
+            throw new UnauthorizedStaffActionException(
+                    staffMember != null ? staffMember.getRole() : null,
+                    StaffRole.Permission.ALLOCATE_BEDS
+            );
+        }
+        if (staffOverride && !staffMember.canPerform(StaffRole.Permission.OVERRIDE_ALLOCATION_POLICY)) {
+            throw new UnauthorizedStaffActionException(
+                    staffMember.getRole(),
+                    StaffRole.Permission.OVERRIDE_ALLOCATION_POLICY
+            );
+        }
+        rwLock.writeLock().lock();
+        try {
+            Bed bed = getBedByIdOrNumber(bedId);
+            if (!staffMember.isAssignedToWard(bed.getWardId())) {
+                throw new UnauthorizedStaffActionException(
+                        staffMember.getName(),
+                        staffMember.getRole(),
+                        bed.getWardId(),
+                        String.format("Staff member '%s' (%s) is not assigned to ward '%s' (%s) and cannot allocate bed '%s'.",
+                                staffMember.getName(), staffMember.getRole().getDisplayName(),
+                                bed.getWardName(), bed.getWardId(), bed.getBedNumber())
+                );
+            }
+            return allocateBed(patientId, bedId, staffMember.getName(), staffOverride, overrideReason);
+        } finally {
+            rwLock.writeLock().unlock();
+        }
+    }
+
+    /**
+     * Overloaded Method #4: Full bed allocation with optional clinical staff override.
+     */
+    @ClinicalAudit(action = "Clinical Bed Allocation")
     public Admission allocateBed(
             String patientId,
             String bedId,
@@ -263,121 +323,128 @@ public class AllocationService {
             throw new InvalidAllocationRequestException("Bed ID cannot be null or blank.");
         }
 
-        Patient patient = getPatientById(patientId);
-        Bed bed = getBedByIdOrNumber(bedId);
-        Ward ward = getWardById(bed.getWardId());
+        Admission admission;
+        rwLock.writeLock().lock();
+        try {
+            Patient patient = getPatientById(patientId);
+            Bed bed = getBedByIdOrNumber(bedId);
+            Ward ward = getWardById(bed.getWardId());
 
-        // 1. Validate patient admission eligibility
-        if (patient.getStatus() == PatientStatus.ADMITTED) {
-            throw new InvalidAllocationRequestException(
-                    patient.getId(),
-                    bed.getBedNumber(),
-                    String.format("Patient '%s' (%s) is already admitted to bed '%s'.",
-                            patient.getName(), patient.getId(), patient.getAssignedBedId())
+            // 1. Validate patient admission eligibility
+            if (patient.getStatus() == PatientStatus.ADMITTED) {
+                throw new InvalidAllocationRequestException(
+                        patient.getId(),
+                        bed.getBedNumber(),
+                        String.format("Patient '%s' (%s) is already admitted to bed '%s'.",
+                                patient.getName(), patient.getId(), patient.getAssignedBedId())
+                );
+            }
+            if (patient.getStatus() == PatientStatus.DISCHARGED) {
+                throw new InvalidAllocationRequestException(
+                        patient.getId(),
+                        bed.getBedNumber(),
+                        String.format("Patient '%s' (%s) has already been discharged and cannot be allocated a bed without re-admission.",
+                                patient.getName(), patient.getId())
+                );
+            }
+
+            // 2. Validate bed availability
+            if (!bed.isAvailable()) {
+                throw new BedUnavailableException(bed.getBedNumber(), bed.getStatus());
+            }
+
+            // 3. Validate override documentation
+            if (staffOverride && (overrideReason == null || overrideReason.isBlank())) {
+                throw new InvalidAllocationRequestException(
+                        patient.getId(),
+                        bed.getBedNumber(),
+                        "A clinical override reason must be provided when overriding standard bed suitability rules."
+                );
+            }
+
+            // 4. Validate clinical suitability via polymorphic BedAllocationPolicy
+            if (!allocationPolicy.canAllocate(patient, bed, staffOverride)) {
+                String mismatchExplanation = buildSuitabilityMismatchReason(patient, bed);
+                throw new InvalidAllocationRequestException(
+                        patient.getId(),
+                        bed.getBedNumber(),
+                        mismatchExplanation
+                );
+            }
+
+            // 5. Execute state transitions on Bed and Patient
+            LocalDateTime now = LocalDateTime.now();
+            int compatibilityScore = allocationPolicy.evaluateCompatibilityScore(patient, bed);
+            bed.assignPatient(patient.getId());
+            patient.markAdmitted(bed.getId(), now);
+            waitingQueueByPatientId.remove(patient.getId());
+
+            String rationale = staffOverride
+                    ? "STAFF OVERRIDE: " + overrideReason.trim()
+                    : String.format("Standard Clinical Match (Suitability Score: %d pts)", compatibilityScore);
+
+            String admissionId = String.format("ADM-%04d", sequenceGenerator.getAndIncrement());
+            admission = new Admission(
+                    admissionId,
+                    patient,
+                    bed,
+                    ward,
+                    patient.getAttendingDoctor(),
+                    staffActor != null ? staffActor : "Clinical Triage Engine",
+                    now,
+                    compatibilityScore,
+                    staffOverride,
+                    rationale
             );
-        }
-        if (patient.getStatus() == PatientStatus.DISCHARGED) {
-            throw new InvalidAllocationRequestException(
-                    patient.getId(),
-                    bed.getBedNumber(),
-                    String.format("Patient '%s' (%s) has already been discharged and cannot be allocated a bed without re-admission.",
-                            patient.getName(), patient.getId())
+            admissions.add(admission);
+
+            recordAudit(
+                    staffOverride ? "Bed Allocated (Staff Override)" : "Bed Allocated",
+                    "Allocation",
+                    staffActor != null ? staffActor : "Clinical Triage Engine",
+                    String.format("Assigned %s (%s, Priority %d) to %s in %s. %s",
+                            patient.getName(), patient.getAcuity(), patient.getPriorityScore(),
+                            bed.getBedNumber(), ward.getName(), rationale)
             );
+        } finally {
+            rwLock.writeLock().unlock();
         }
 
-        // 2. Validate bed availability (throws BedUnavailableException if Occupied, Cleaning, or Maintenance)
-        if (!bed.isAvailable()) {
-            throw new BedUnavailableException(bed.getBedNumber(), bed.getStatus());
+        if (eventPublisher != null) {
+            eventPublisher.publishEvent(new BedAllocatedEvent(admission, staffActor, staffOverride));
         }
-
-        // 3. Validate override documentation if staffOverride is requested
-        if (staffOverride && (overrideReason == null || overrideReason.isBlank())) {
-            throw new InvalidAllocationRequestException(
-                    patient.getId(),
-                    bed.getBedNumber(),
-                    "A clinical override reason must be provided when overriding standard bed suitability rules."
-            );
-        }
-
-        // 4. Validate clinical suitability via polymorphic BedAllocationPolicy
-        if (!allocationPolicy.canAllocate(patient, bed, staffOverride)) {
-            String mismatchExplanation = buildSuitabilityMismatchReason(patient, bed);
-            throw new InvalidAllocationRequestException(
-                    patient.getId(),
-                    bed.getBedNumber(),
-                    mismatchExplanation
-            );
-        }
-
-        // 5. Execute state transitions on Bed and Patient
-        LocalDateTime now = LocalDateTime.now();
-        int compatibilityScore = allocationPolicy.evaluateCompatibilityScore(patient, bed);
-        bed.assignPatient(patient.getId());
-        patient.markAdmitted(bed.getId(), now);
-        waitingQueueByPatientId.remove(patient.getId());
-
-        String rationale = staffOverride
-                ? "STAFF OVERRIDE: " + overrideReason.trim()
-                : String.format("Standard Clinical Match (Suitability Score: %d pts)", compatibilityScore);
-
-        String admissionId = String.format("ADM-%04d", sequenceGenerator.getAndIncrement());
-        Admission admission = new Admission(
-                admissionId,
-                patient,
-                bed,
-                ward,
-                patient.getAttendingDoctor(),
-                staffActor != null ? staffActor : "Clinical Triage Engine",
-                now,
-                compatibilityScore,
-                staffOverride,
-                rationale
-        );
-        admissions.add(admission);
-
-        recordAudit(
-                staffOverride ? "Bed Allocated (Staff Override)" : "Bed Allocated",
-                "Allocation",
-                staffActor != null ? staffActor : "Clinical Triage Engine",
-                String.format("Assigned %s (%s, Priority %d) to %s in %s. %s",
-                        patient.getName(), patient.getAcuity(), patient.getPriorityScore(),
-                        bed.getBedNumber(), ward.getName(), rationale)
-        );
-
         return admission;
     }
 
-    /**
-     * Automatically selects the highest-priority patient in the waiting queue (using
-     * priority score + FIFO arrival tie-breaking) and allocates the highest-scoring
-     * suitable available bed for them.
-     *
-     * @param staffActor name of the staff member or automated scheduler triggering allocation
-     * @return Optional containing the resulting {@link Admission} if a match was found
-     */
+    @ClinicalAudit(action = "Auto-Allocate Top Priority Patient")
     public Optional<Admission> allocateNextHighestPriorityPatient(String staffActor) {
-        List<AllocationRequest> orderedQueue = getPriorityOrderedWaitingQueue();
-        List<Bed> allBeds = new ArrayList<>(bedsById.values());
+        rwLock.writeLock().lock();
+        try {
+            List<AllocationRequest> orderedQueue = getPriorityOrderedWaitingQueue();
+            List<Bed> allBeds = new ArrayList<>(bedsById.values());
 
-        for (AllocationRequest request : orderedQueue) {
-            Patient candidatePatient = request.getPatient();
-            Optional<Bed> optimalBed = allocationPolicy.selectOptimalBed(
-                    candidatePatient,
-                    allBeds,
-                    request.isStaffOverride()
-            );
-            if (optimalBed.isPresent()) {
-                Admission admission = allocateBed(
-                        candidatePatient.getId(),
-                        optimalBed.get().getId(),
-                        staffActor,
-                        request.isStaffOverride(),
-                        request.getOverrideReason()
+            for (AllocationRequest request : orderedQueue) {
+                Patient candidatePatient = request.getPatient();
+                Optional<Bed> optimalBed = allocationPolicy.selectOptimalBed(
+                        candidatePatient,
+                        allBeds,
+                        request.isStaffOverride()
                 );
-                return Optional.of(admission);
+                if (optimalBed.isPresent()) {
+                    Admission admission = allocateBed(
+                            candidatePatient.getId(),
+                            optimalBed.get().getId(),
+                            staffActor,
+                            request.isStaffOverride(),
+                            request.getOverrideReason()
+                    );
+                    return Optional.of(admission);
+                }
             }
+            return Optional.empty();
+        } finally {
+            rwLock.writeLock().unlock();
         }
-        return Optional.empty();
     }
 
     private String buildSuitabilityMismatchReason(Patient patient, Bed bed) {
@@ -413,10 +480,7 @@ public class AllocationService {
     // 5. PATIENT DISCHARGE & BED RELEASE
     // =========================================================================
 
-    /**
-     * Overloaded Discharge Method #1: Discharges an admitted patient and transitions their
-     * released bed to {@link BedStatus#CLEANING} for terminal sanitization by default.
-     */
+    @ClinicalAudit(action = "Discharge Patient")
     public DischargeRecord dischargePatient(
             String patientId,
             DischargeOutcome outcome,
@@ -426,11 +490,7 @@ public class AllocationService {
         return dischargePatient(patientId, outcome, BedStatus.CLEANING, dischargedBy, summaryNotes);
     }
 
-    /**
-     * Overloaded Discharge Method #2: Discharges an admitted patient and transitions their
-     * released bed to the caller-specified post-discharge status ({@link BedStatus#CLEANING}
-     * or {@link BedStatus#AVAILABLE}).
-     */
+    @ClinicalAudit(action = "Discharge Patient With Custom Bed State")
     public DischargeRecord dischargePatient(
             String patientId,
             DischargeOutcome outcome,
@@ -438,185 +498,262 @@ public class AllocationService {
             String dischargedBy,
             String summaryNotes
     ) {
-        Patient patient = getPatientById(patientId);
-        if (patient.getStatus() != PatientStatus.ADMITTED || patient.getAssignedBedId() == null) {
-            throw new InvalidAllocationRequestException(
-                    "Cannot discharge patient '" + patient.getName() + "' (" + patient.getId()
-                            + ") because they are not currently admitted to a bed."
+        DischargeRecord record;
+        rwLock.writeLock().lock();
+        try {
+            Patient patient = getPatientById(patientId);
+            if (patient.getStatus() != PatientStatus.ADMITTED || patient.getAssignedBedId() == null) {
+                throw new InvalidAllocationRequestException(
+                        "Cannot discharge patient '" + patient.getName() + "' (" + patient.getId()
+                                + ") because they are not currently admitted to a bed."
+                );
+            }
+            if (postDischargeBedStatus == BedStatus.OCCUPIED) {
+                throw new InvalidAllocationRequestException("Post-discharge bed status cannot be OCCUPIED.");
+            }
+
+            Bed releasedBed = getBedByIdOrNumber(patient.getAssignedBedId());
+            Ward ward = getWardById(releasedBed.getWardId());
+            LocalDateTime now = LocalDateTime.now();
+
+            BedStatus targetBedStatus = (postDischargeBedStatus != null) ? postDischargeBedStatus : BedStatus.CLEANING;
+            releasedBed.releaseBed(targetBedStatus);
+            patient.markDischarged();
+
+            admissions.stream()
+                    .filter(adm -> adm.getPatient().getId().equals(patient.getId())
+                            && adm.getState() == Admission.AdmissionState.ACTIVE)
+                    .findFirst()
+                    .ifPresent(adm -> adm.markCompletedOnDischarge(now));
+
+            String dischargeId = String.format("DSC-%04d", sequenceGenerator.getAndIncrement());
+            record = new DischargeRecord(
+                    dischargeId,
+                    patient.getId(),
+                    patient.getName(),
+                    releasedBed.getId(),
+                    releasedBed.getBedNumber(),
+                    ward.getName(),
+                    dischargedBy != null ? dischargedBy : "Attending Physician",
+                    now,
+                    outcome != null ? outcome : DischargeOutcome.RECOVERED_HOME,
+                    targetBedStatus,
+                    summaryNotes
             );
+            dischargeRecords.add(record);
+
+            recordAudit(
+                    "Patient Discharged & Bed Released",
+                    "Discharge",
+                    dischargedBy != null ? dischargedBy : "Attending Physician",
+                    String.format("Discharged %s from %s (%s). Outcome: %s. Bed transitioned to %s.",
+                            patient.getName(), releasedBed.getBedNumber(), ward.getName(),
+                            record.getOutcome().getDisplayName(), targetBedStatus.getDisplayName())
+            );
+        } finally {
+            rwLock.writeLock().unlock();
         }
-        if (postDischargeBedStatus == BedStatus.OCCUPIED) {
-            throw new InvalidAllocationRequestException("Post-discharge bed status cannot be OCCUPIED.");
+
+        if (eventPublisher != null) {
+            eventPublisher.publishEvent(new PatientDischargedEvent(record));
         }
-
-        Bed releasedBed = getBedByIdOrNumber(patient.getAssignedBedId());
-        Ward ward = getWardById(releasedBed.getWardId());
-        LocalDateTime now = LocalDateTime.now();
-
-        BedStatus targetBedStatus = (postDischargeBedStatus != null) ? postDischargeBedStatus : BedStatus.CLEANING;
-        releasedBed.releaseBed(targetBedStatus);
-        patient.markDischarged();
-
-        // Mark corresponding active Admission record as completed
-        admissions.stream()
-                .filter(adm -> adm.getPatient().getId().equals(patient.getId())
-                        && adm.getState() == Admission.AdmissionState.ACTIVE)
-                .findFirst()
-                .ifPresent(adm -> adm.markCompletedOnDischarge(now));
-
-        String dischargeId = String.format("DSC-%04d", sequenceGenerator.getAndIncrement());
-        DischargeRecord record = new DischargeRecord(
-                dischargeId,
-                patient.getId(),
-                patient.getName(),
-                releasedBed.getId(),
-                releasedBed.getBedNumber(),
-                ward.getName(),
-                dischargedBy != null ? dischargedBy : "Attending Physician",
-                now,
-                outcome != null ? outcome : DischargeOutcome.RECOVERED_HOME,
-                targetBedStatus,
-                summaryNotes
-        );
-        dischargeRecords.add(record);
-
-        recordAudit(
-                "Patient Discharged & Bed Released",
-                "Discharge",
-                dischargedBy != null ? dischargedBy : "Attending Physician",
-                String.format("Discharged %s from %s (%s). Outcome: %s. Bed transitioned to %s.",
-                        patient.getName(), releasedBed.getBedNumber(), ward.getName(),
-                        record.getOutcome().getDisplayName(), targetBedStatus.getDisplayName())
-        );
-
         return record;
     }
 
-    /**
-     * Completes environmental sanitization on a bed in {@link BedStatus#CLEANING} or
-     * {@link BedStatus#MAINTENANCE} status, returning it to {@link BedStatus#AVAILABLE}.
-     */
+    @ClinicalAudit(action = "Complete Bed Sanitization")
     public Bed markBedAvailableAfterCleaning(String bedIdOrNumber, String staffActor) {
-        Bed bed = getBedByIdOrNumber(bedIdOrNumber);
-        bed.completeSanitization();
-        recordAudit(
-                "Bed Sanitization Completed",
-                "Sanitation",
-                staffActor != null ? staffActor : "Environmental Services",
-                String.format("Bed %s (%s) sanitized and marked AVAILABLE for allocation.",
-                        bed.getBedNumber(), bed.getWardName())
-        );
-        return bed;
+        rwLock.writeLock().lock();
+        try {
+            Bed bed = getBedByIdOrNumber(bedIdOrNumber);
+            bed.completeSanitization();
+            recordAudit(
+                    "Bed Sanitization Completed",
+                    "Sanitation",
+                    staffActor != null ? staffActor : "Environmental Services",
+                    String.format("Bed %s (%s) sanitized and marked AVAILABLE for allocation.",
+                            bed.getBedNumber(), bed.getWardName())
+            );
+            return bed;
+        } finally {
+            rwLock.writeLock().unlock();
+        }
+    }
+
+    @ClinicalAudit(action = "Update Bed Operational Status")
+    public Bed updateBedOperationalStatus(String bedIdOrNumber, BedStatus newStatus, String staffActor) {
+        if (newStatus == null) {
+            throw new IllegalArgumentException("Bed status cannot be null.");
+        }
+        if (newStatus == BedStatus.OCCUPIED) {
+            throw new InvalidAllocationRequestException(
+                    "Cannot mark bed as OCCUPIED directly; use /api/v1/allocations to assign a patient.");
+        }
+        rwLock.writeLock().lock();
+        try {
+            Bed bed = getBedByIdOrNumber(bedIdOrNumber);
+            if (newStatus == BedStatus.AVAILABLE && bed.getStatus() == BedStatus.CLEANING) {
+                return markBedAvailableAfterCleaning(bedIdOrNumber, staffActor);
+            }
+            bed.updateOperationalStatus(newStatus);
+            recordAudit(
+                    "Bed Status Updated",
+                    "BedStatus",
+                    staffActor != null ? staffActor : "Ward Operations",
+                    String.format("Updated bed %s (%s) status to %s.",
+                            bed.getBedNumber(), bed.getWardName(), newStatus.getDisplayName())
+            );
+            return bed;
+        } finally {
+            rwLock.writeLock().unlock();
+        }
     }
 
     // =========================================================================
-    // 6. REPORTING & QUERYING
+    // 6. REPORTING & QUERYING (JAVA STREAMS & THREAD-SAFE SNAPSHOTS)
     // =========================================================================
 
     public OccupancyReport generateOccupancyReport() {
-        List<Bed> allBeds = new ArrayList<>(bedsById.values());
-        int total = allBeds.size();
-        int occupied = (int) allBeds.stream().filter(b -> b.getStatus() == BedStatus.OCCUPIED).count();
-        int available = (int) allBeds.stream().filter(b -> b.getStatus() == BedStatus.AVAILABLE).count();
-        int cleaning = (int) allBeds.stream().filter(b -> b.getStatus() == BedStatus.CLEANING).count();
-        int maintenance = (int) allBeds.stream().filter(b -> b.getStatus() == BedStatus.MAINTENANCE).count();
+        rwLock.readLock().lock();
+        try {
+            List<Bed> allBeds = new ArrayList<>(bedsById.values());
+            Map<BedStatus, Long> statusCounts = allBeds.stream()
+                    .collect(Collectors.groupingBy(Bed::getStatus, Collectors.counting()));
 
-        int totalIcu = (int) allBeds.stream().filter(b -> b.getWardType() == WardType.ICU).count();
-        int availIcu = (int) allBeds.stream()
-                .filter(b -> b.getWardType() == WardType.ICU && b.getStatus() == BedStatus.AVAILABLE)
-                .count();
+            int total = allBeds.size();
+            int occupied = statusCounts.getOrDefault(BedStatus.OCCUPIED, 0L).intValue();
+            int available = statusCounts.getOrDefault(BedStatus.AVAILABLE, 0L).intValue();
+            int cleaning = statusCounts.getOrDefault(BedStatus.CLEANING, 0L).intValue();
+            int maintenance = statusCounts.getOrDefault(BedStatus.MAINTENANCE, 0L).intValue();
 
-        int waitingCount = waitingQueueByPatientId.size();
-        int criticalWaiting = (int) waitingQueueByPatientId.values().stream()
-                .filter(req -> req.getPatient().getAcuity() == AcuityLevel.CRITICAL)
-                .count();
+            int totalIcu = (int) allBeds.stream().filter(b -> b.getWardType() == WardType.ICU).count();
+            int availIcu = (int) allBeds.stream()
+                    .filter(b -> b.getWardType() == WardType.ICU && b.getStatus() == BedStatus.AVAILABLE)
+                    .count();
 
-        int activeAdmCount = (int) admissions.stream()
-                .filter(a -> a.getState() == Admission.AdmissionState.ACTIVE)
-                .count();
+            int waitingCount = waitingQueueByPatientId.size();
+            int criticalWaiting = (int) waitingQueueByPatientId.values().stream()
+                    .filter(req -> req.getPatient().getAcuity() == AcuityLevel.CRITICAL)
+                    .count();
 
-        List<OccupancyReport.WardSummary> wardSummaries = wardsById.values().stream()
-                .map(OccupancyReport.WardSummary::new)
-                .collect(Collectors.toList());
+            int activeAdmCount = (int) admissions.stream()
+                    .filter(a -> a.getState() == Admission.AdmissionState.ACTIVE)
+                    .count();
 
-        return new OccupancyReport(
-                LocalDateTime.now(),
-                total,
-                occupied,
-                available,
-                cleaning,
-                maintenance,
-                totalIcu,
-                availIcu,
-                waitingCount,
-                criticalWaiting,
-                activeAdmCount,
-                dischargeRecords.size(),
-                wardSummaries
-        );
+            List<OccupancyReport.WardSummary> wardSummaries = wardsById.values().stream()
+                    .map(OccupancyReport.WardSummary::new)
+                    .collect(Collectors.toList());
+
+            return new OccupancyReport(
+                    LocalDateTime.now(),
+                    total,
+                    occupied,
+                    available,
+                    cleaning,
+                    maintenance,
+                    totalIcu,
+                    availIcu,
+                    waitingCount,
+                    criticalWaiting,
+                    activeAdmCount,
+                    dischargeRecords.size(),
+                    wardSummaries
+            );
+        } finally {
+            rwLock.readLock().unlock();
+        }
     }
 
     public Ward getWardById(String wardId) {
         if (wardId == null || wardId.isBlank()) {
-            throw new com.blossomcare.hospital.exception.WardNotFoundException(String.valueOf(wardId));
+            throw new WardNotFoundException(String.valueOf(wardId));
         }
-        Ward ward = wardsById.get(wardId.trim());
-        if (ward == null) {
-            throw new com.blossomcare.hospital.exception.WardNotFoundException(wardId);
+        rwLock.readLock().lock();
+        try {
+            Ward ward = wardsById.get(wardId.trim());
+            if (ward == null) {
+                throw new WardNotFoundException(wardId);
+            }
+            return ward;
+        } finally {
+            rwLock.readLock().unlock();
         }
-        return ward;
     }
 
     public Bed getBedByIdOrNumber(String bedIdOrNumber) {
         if (bedIdOrNumber == null || bedIdOrNumber.isBlank()) {
             throw new EntityNotFoundException("Bed", String.valueOf(bedIdOrNumber));
         }
-        Bed direct = bedsById.get(bedIdOrNumber.trim());
-        if (direct != null) {
-            return direct;
+        rwLock.readLock().lock();
+        try {
+            Bed direct = bedsById.get(bedIdOrNumber.trim());
+            if (direct != null) {
+                return direct;
+            }
+            return bedsById.values().stream()
+                    .filter(b -> b.getBedNumber().equalsIgnoreCase(bedIdOrNumber.trim()))
+                    .findFirst()
+                    .orElseThrow(() -> new EntityNotFoundException("Bed", bedIdOrNumber));
+        } finally {
+            rwLock.readLock().unlock();
         }
-        return bedsById.values().stream()
-                .filter(b -> b.getBedNumber().equalsIgnoreCase(bedIdOrNumber.trim()))
-                .findFirst()
-                .orElseThrow(() -> new EntityNotFoundException("Bed", bedIdOrNumber));
     }
 
     public Patient getPatientById(String patientId) {
         if (patientId == null || patientId.isBlank()) {
-            throw new com.blossomcare.hospital.exception.PatientNotFoundException(String.valueOf(patientId));
+            throw new PatientNotFoundException(String.valueOf(patientId));
         }
-        Patient patient = patientsById.get(patientId.trim());
-        if (patient == null) {
-            throw new com.blossomcare.hospital.exception.PatientNotFoundException(patientId);
+        rwLock.readLock().lock();
+        try {
+            Patient patient = patientsById.get(patientId.trim());
+            if (patient == null) {
+                throw new PatientNotFoundException(patientId);
+            }
+            return patient;
+        } finally {
+            rwLock.readLock().unlock();
         }
-        return patient;
     }
 
     public List<Ward> getAllWards() {
-        return List.copyOf(wardsById.values());
+        rwLock.readLock().lock();
+        try {
+            return List.copyOf(wardsById.values());
+        } finally {
+            rwLock.readLock().unlock();
+        }
     }
 
     public List<Bed> getAllBeds() {
-        return List.copyOf(bedsById.values());
+        rwLock.readLock().lock();
+        try {
+            return List.copyOf(bedsById.values());
+        } finally {
+            rwLock.readLock().unlock();
+        }
     }
 
     public List<Patient> getAllPatients() {
-        return List.copyOf(patientsById.values());
+        rwLock.readLock().lock();
+        try {
+            return List.copyOf(patientsById.values());
+        } finally {
+            rwLock.readLock().unlock();
+        }
     }
 
     public List<Admission> getAdmissions() {
-        return Collections.unmodifiableList(admissions);
+        return Collections.unmodifiableList(new ArrayList<>(admissions));
     }
 
     public List<DischargeRecord> getDischargeRecords() {
-        return Collections.unmodifiableList(dischargeRecords);
+        return Collections.unmodifiableList(new ArrayList<>(dischargeRecords));
     }
 
     public List<AuditLogEntry> getAuditLogs() {
-        return Collections.unmodifiableList(auditLogs);
+        return Collections.unmodifiableList(new ArrayList<>(auditLogs));
     }
 
-    private void recordAudit(String action, String category, String actor, String details) {
+    public void recordAudit(String action, String category, String actor, String details) {
         String logId = String.format("AUD-%04d", sequenceGenerator.getAndIncrement());
         auditLogs.add(0, new AuditLogEntry(logId, action, category, actor, LocalDateTime.now(), details));
     }

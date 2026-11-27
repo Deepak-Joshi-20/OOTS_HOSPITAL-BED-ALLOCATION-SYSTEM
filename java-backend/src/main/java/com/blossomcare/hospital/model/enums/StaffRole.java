@@ -1,28 +1,19 @@
 package com.blossomcare.hospital.model.enums;
 
+import com.fasterxml.jackson.annotation.JsonCreator;
+import com.fasterxml.jackson.annotation.JsonValue;
+
 import java.util.EnumSet;
 import java.util.Set;
 
 /**
- * Represents role-based access control (RBAC) roles for hospital personnel
- * in the Blossom Care platform.
+ * Represents Role-Based Access Control (RBAC) roles and granular clinical permissions
+ * for hospital personnel in the Blossom Care platform.
  */
 public enum StaffRole {
     ADMINISTRATOR(
             "Administrator",
-            EnumSet.of(
-                    Permission.MANAGE_STAFF,
-                    Permission.MANAGE_WARDS,
-                    Permission.MANAGE_SETTINGS,
-                    Permission.VIEW_AUDIT_LOGS,
-                    Permission.MANAGE_PATIENTS,
-                    Permission.CREATE_ADMISSIONS,
-                    Permission.ALLOCATE_BEDS,
-                    Permission.OVERRIDE_ALLOCATION_POLICY,
-                    Permission.MANAGE_DISCHARGES,
-                    Permission.UPDATE_BED_STATUS,
-                    Permission.VIEW_ANALYTICS
-            )
+            EnumSet.allOf(Permission.class)
     ),
     ADMISSION_STAFF(
             "Admission Staff",
@@ -32,17 +23,17 @@ public enum StaffRole {
                     Permission.ALLOCATE_BEDS,
                     Permission.OVERRIDE_ALLOCATION_POLICY,
                     Permission.UPDATE_BED_STATUS,
-                    Permission.VIEW_ANALYTICS
+                    Permission.VIEW_ANALYTICS,
+                    Permission.MANAGE_APPOINTMENTS,
+                    Permission.MANAGE_DOCTORS
             )
     ),
     WARD_STAFF(
             "Ward Staff",
             EnumSet.of(
-                    Permission.MANAGE_PATIENTS,
-                    Permission.ALLOCATE_BEDS,
                     Permission.MANAGE_DISCHARGES,
                     Permission.UPDATE_BED_STATUS,
-                    Permission.VIEW_ANALYTICS
+                    Permission.MANAGE_EQUIPMENT
             )
     );
 
@@ -57,7 +48,11 @@ public enum StaffRole {
         OVERRIDE_ALLOCATION_POLICY,
         MANAGE_DISCHARGES,
         UPDATE_BED_STATUS,
-        VIEW_ANALYTICS
+        VIEW_ANALYTICS,
+        MANAGE_APPOINTMENTS,
+        MANAGE_DOCTORS,
+        MANAGE_BILLING,
+        MANAGE_EQUIPMENT
     }
 
     private final String displayName;
@@ -68,6 +63,7 @@ public enum StaffRole {
         this.permissions = EnumSet.copyOf(permissions);
     }
 
+    @JsonValue
     public String getDisplayName() {
         return displayName;
     }
@@ -77,7 +73,22 @@ public enum StaffRole {
     }
 
     public boolean hasPermission(Permission permission) {
-        return permissions.contains(permission);
+        return permission != null && permissions.contains(permission);
+    }
+
+    @JsonCreator
+    public static StaffRole fromString(String value) {
+        if (value == null || value.isBlank()) {
+            throw new IllegalArgumentException("Staff role cannot be null or blank.");
+        }
+        String normalized = value.trim();
+        for (StaffRole role : values()) {
+            if (role.name().equalsIgnoreCase(normalized)
+                    || role.displayName.equalsIgnoreCase(normalized)) {
+                return role;
+            }
+        }
+        throw new IllegalArgumentException("Unknown StaffRole: " + value);
     }
 
     @Override

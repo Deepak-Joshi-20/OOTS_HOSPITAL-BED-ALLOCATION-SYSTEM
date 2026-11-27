@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { useHospital } from '../context/HospitalContext';
 import { useAuth } from '../context/AuthContext';
+import { AccessDeniedPanel } from '../components/common/LuxeMedicalArtwork';
 import {
   AcuityLevel,
   PatientRecord,
@@ -23,6 +24,8 @@ import {
 export const PatientManagement: React.FC = () => {
   const {
     patients,
+    beds,
+    wards,
     doctors,
     appointments,
     admissions,
@@ -30,8 +33,15 @@ export const PatientManagement: React.FC = () => {
     updatePatient,
     dischargePatient,
   } = useHospital();
-  const { hasPermission } = useAuth();
+  const { currentUser, hasPermission, isWardAssigned } = useAuth();
   const navigate = useNavigate();
+
+  const canManagePatients = hasPermission('manage_patients');
+  const canViewWardPatients =
+    canManagePatients ||
+    hasPermission('update_bed_status') ||
+    hasPermission('manage_discharges');
+  const isAdmin = currentUser?.role === 'Administrator';
 
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'All' | PatientStatus>('All');
@@ -73,8 +83,18 @@ export const PatientManagement: React.FC = () => {
   const [editNeedsVent, setEditNeedsVent] = useState(false);
   const [editNeedsIso, setEditNeedsIso] = useState(false);
 
-  const filteredPatients = useMemo(() => {
+  const scopedPatients = useMemo(() => {
+    if (isAdmin || canManagePatients) return patients;
+    // Ward Staff only sees admitted patients residing in their assigned wards
     return patients.filter((p) => {
+      if (p.status !== 'Admitted' || !p.assignedBedId) return false;
+      const bed = beds.find((b) => b.id === p.assignedBedId);
+      return bed ? isWardAssigned(bed.wardId) : false;
+    });
+  }, [patients, beds, isAdmin, canManagePatients, isWardAssigned]);
+
+  const filteredPatients = useMemo(() => {
+    return scopedPatients.filter((p) => {
       const q = search.trim().toLowerCase();
       const matchesSearch =
         !q ||
@@ -86,7 +106,7 @@ export const PatientManagement: React.FC = () => {
       const matchesAcuity = acuityFilter === 'All' || p.acuity === acuityFilter;
       return matchesSearch && matchesStatus && matchesAcuity;
     });
-  }, [patients, search, statusFilter, acuityFilter]);
+  }, [scopedPatients, search, statusFilter, acuityFilter]);
 
   const openEditModal = (patient: PatientRecord) => {
     setEditingPatient(patient);
@@ -185,16 +205,27 @@ export const PatientManagement: React.FC = () => {
     return admissions.filter((adm) => adm.patientId === selectedPatient.id);
   }, [selectedPatient, admissions]);
 
+  if (!canViewWardPatients) {
+    return <AccessDeniedPanel requiredRoleLabel="Clinical or Ward Staff" />;
+  }
+
   return (
     <div className="space-y-6">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-3xl bg-gradient-to-r from-[#111A35] to-[#202B52] text-white p-6 shadow-md">
         <div>
           <h1 className="text-xl sm:text-2xl font-bold font-display">
-            Patient Directory &amp; Clinical Profiles
+            {canManagePatients
+              ? 'Patient Directory & Clinical Profiles'
+              : 'Assigned Ward Inpatients'}
           </h1>
           <p className="text-xs sm:text-sm text-[#DCE6FA] mt-1 font-medium">
-            Register patients, update medical records, review visit &amp; admission history, and coordinate bed assignments.
+            {canManagePatients
+              ? 'Register patients, update medical records, review visit & admission history, and coordinate bed assignments.'
+              : `Scoped to inpatients currently admitted in your assigned wards: ${wards
+                  .filter((w) => isWardAssigned(w.id))
+                  .map((w) => w.name)
+                  .join(', ')}.`}
           </p>
         </div>
 
@@ -469,15 +500,17 @@ export const PatientManagement: React.FC = () => {
                   <Calendar className="h-4 w-4 text-[#4169E1]" />
                   <span>Outpatient Appointments &amp; Inpatient History</span>
                 </h4>
-                <button
-                  onClick={() => {
-                    setSelectedPatient(null);
-                    navigate('/appointments');
-                  }}
-                  className="text-[11px] font-bold text-[#4169E1] hover:underline cursor-pointer"
-                >
-                  Book Appointment →
-                </button>
+                {hasPermission('manage_appointments') && (
+                  <button
+                    onClick={() => {
+                      setSelectedPatient(null);
+                      navigate('/appointments');
+                    }}
+                    className="text-[11px] font-bold text-[#4169E1] hover:underline cursor-pointer"
+                  >
+                    Book Appointment →
+                  </button>
+                )}
               </div>
 
               {patientAppointments.length === 0 &&

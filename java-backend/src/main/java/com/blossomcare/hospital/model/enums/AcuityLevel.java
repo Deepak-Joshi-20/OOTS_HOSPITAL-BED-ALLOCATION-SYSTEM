@@ -1,5 +1,8 @@
 package com.blossomcare.hospital.model.enums;
 
+import com.fasterxml.jackson.annotation.JsonCreator;
+import com.fasterxml.jackson.annotation.JsonValue;
+
 /**
  * Represents clinical acuity classification for patients in the Blossom Care
  * Hospital Bed Allocation System.
@@ -27,6 +30,7 @@ public enum AcuityLevel {
         this.requiresIntensiveCareByDefault = requiresIntensiveCareByDefault;
     }
 
+    @JsonValue
     public String getDisplayName() {
         return displayName;
     }
@@ -46,6 +50,7 @@ public enum AcuityLevel {
      * @return matching AcuityLevel
      * @throws IllegalArgumentException if the string is null, blank, or unrecognized
      */
+    @JsonCreator
     public static AcuityLevel fromString(String value) {
         if (value == null || value.isBlank()) {
             throw new IllegalArgumentException("Acuity level cannot be null or empty.");

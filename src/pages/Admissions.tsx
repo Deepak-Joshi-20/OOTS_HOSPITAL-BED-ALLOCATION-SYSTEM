@@ -10,14 +10,16 @@ import {
 } from 'lucide-react';
 import { useHospital } from '../context/HospitalContext';
 import { useAuth } from '../context/AuthContext';
+import { AccessDeniedPanel } from '../components/common/LuxeMedicalArtwork';
 import { AcuityLevel, WardType } from '../types/hospital';
 
 export const Admissions: React.FC = () => {
-  const { admissions, beds, registerPatient, allocateBedToPatient } =
+  const { admissions, beds, wards, registerPatient, allocateBedToPatient } =
     useHospital();
-  const { hasPermission } = useAuth();
+  const { currentUser, hasPermission, isWardAssigned } = useAuth();
 
   const canAdmit = hasPermission('create_admissions');
+  const isAdmin = currentUser?.role === 'Administrator';
 
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'Active' | 'Completed'>(
@@ -37,12 +39,21 @@ export const Admissions: React.FC = () => {
   const [selectedBedId, setSelectedBedId] = useState('');
 
   const availableBeds = useMemo(
-    () => beds.filter((b) => b.status === 'Available'),
-    [beds]
+    () =>
+      beds.filter(
+        (b) => b.status === 'Available' && isWardAssigned(b.wardId)
+      ),
+    [beds, isWardAssigned]
   );
 
   const filteredAdmissions = useMemo(() => {
     return admissions.filter((adm) => {
+      if (!isAdmin) {
+        const matchesAssignedWard = wards.some(
+          (w) => isWardAssigned(w.id) && w.name === adm.wardName
+        );
+        if (!matchesAssignedWard) return false;
+      }
       if (statusFilter !== 'ALL' && adm.status !== statusFilter) return false;
       if (search.trim()) {
         const q = search.toLowerCase();
@@ -56,7 +67,7 @@ export const Admissions: React.FC = () => {
       }
       return true;
     });
-  }, [admissions, statusFilter, search]);
+  }, [admissions, statusFilter, search, isAdmin, wards, isWardAssigned]);
 
   const handleDirectAdmission = (e: React.FormEvent) => {
     e.preventDefault();
@@ -94,6 +105,12 @@ export const Admissions: React.FC = () => {
     setDiagnosis('');
     setShowDirectModal(false);
   };
+
+  if (!canAdmit) {
+    return (
+      <AccessDeniedPanel requiredRoleLabel="Admission Staff or Administrator" />
+    );
+  }
 
   return (
     <div className="space-y-6">

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Building2,
@@ -10,12 +10,24 @@ import {
 } from 'lucide-react';
 import { useHospital } from '../context/HospitalContext';
 import { useAuth } from '../context/AuthContext';
+import { AccessDeniedPanel } from '../components/common/LuxeMedicalArtwork';
 import { WardType } from '../types/hospital';
 
 export const WardManagement: React.FC = () => {
   const { wards, beds, addWard } = useHospital();
-  const { hasPermission } = useAuth();
+  const { currentUser, hasPermission, isWardAssigned } = useAuth();
   const navigate = useNavigate();
+
+  const canViewWards =
+    hasPermission('manage_wards') ||
+    hasPermission('allocate_beds') ||
+    hasPermission('update_bed_status');
+  const isAdmin = currentUser?.role === 'Administrator';
+
+  const scopedWards = useMemo(
+    () => wards.filter((w) => isWardAssigned(w.id)),
+    [wards, isWardAssigned]
+  );
 
   const [modalOpen, setModalOpen] = useState(false);
   const [name, setName] = useState('');
@@ -42,16 +54,26 @@ export const WardManagement: React.FC = () => {
     setModalOpen(false);
   };
 
+  if (!canViewWards) {
+    return <AccessDeniedPanel requiredRoleLabel="Clinical or Ward Staff" />;
+  }
+
   return (
     <div className="space-y-6">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-3xl bg-gradient-to-r from-[#111A35] to-[#202B52] text-white p-6 shadow-sm">
         <div>
           <h1 className="text-xl sm:text-2xl font-bold font-display text-white">
-            Hospital Ward &amp; Clinical Wing Management
+            {isAdmin
+              ? 'Hospital Ward & Clinical Wing Management'
+              : 'My Assigned Hospital Wards'}
           </h1>
           <p className="text-xs sm:text-sm text-[#DCE6FA] font-medium mt-0.5">
-            Monitor ward occupancy ratios, nursing leadership, medical gas line pressure, and bed availability.
+            {isAdmin
+              ? 'Monitor ward occupancy ratios, nursing leadership, medical gas line pressure, and bed availability.'
+              : `Viewing ${scopedWards.length} wing(s) assigned to ${currentUser?.name} (${
+                  currentUser?.assignedShift || 'Assigned Shift'
+                }).`}
           </p>
         </div>
 
@@ -68,7 +90,7 @@ export const WardManagement: React.FC = () => {
 
       {/* Ward Cards Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-        {wards.map((ward) => {
+        {scopedWards.map((ward) => {
           const wardBeds = beds.filter((b) => b.wardId === ward.id);
           const total = Math.max(ward.totalCapacity, wardBeds.length);
           const occupied = wardBeds.filter((b) => b.status === 'Occupied').length;

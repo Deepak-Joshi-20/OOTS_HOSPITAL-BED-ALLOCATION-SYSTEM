@@ -23,25 +23,42 @@ export const BedAllocation: React.FC = () => {
   const {
     waitingQueue,
     patients,
+    wards,
     beds,
     allocateBedToPatient,
     getRecommendedBedsForPatient,
   } = useHospital();
-  const { hasPermission } = useAuth();
+  const { currentUser, hasPermission, isWardAssigned } = useAuth();
   const [searchParams] = useSearchParams();
 
   const canAllocate = hasPermission('allocate_beds');
+  const isAdmin = currentUser?.role === 'Administrator';
+
+  const assignedWardTypes = useMemo(
+    () =>
+      new Set(wards.filter((w) => isWardAssigned(w.id)).map((w) => w.type)),
+    [wards, isWardAssigned]
+  );
+
+  const scopedBeds = useMemo(
+    () => beds.filter((b) => isWardAssigned(b.wardId)),
+    [beds, isWardAssigned]
+  );
 
   const waitingPatients = useMemo(() => {
     const queueMap = new Map(waitingQueue.map((q) => [q.patientId, q]));
     return patients
-      .filter((p) => p.status === 'Waiting')
+      .filter(
+        (p) =>
+          p.status === 'Waiting' &&
+          (isAdmin || assignedWardTypes.has(p.requiredWardType))
+      )
       .sort((a, b) => {
         const scoreA = queueMap.get(a.id)?.priorityScore ?? 50;
         const scoreB = queueMap.get(b.id)?.priorityScore ?? 50;
         return scoreB - scoreA;
       });
-  }, [patients, waitingQueue]);
+  }, [patients, waitingQueue, isAdmin, assignedWardTypes]);
 
   const paramPatientId = searchParams.get('patientId');
   const [selectedPatientId, setSelectedPatientId] = useState<string>(
@@ -73,14 +90,14 @@ export const BedAllocation: React.FC = () => {
 
   const recommendedBeds = useMemo(() => {
     if (!activePatient) {
-      return beds.filter((b) => b.status === 'Available');
+      return scopedBeds.filter((b) => b.status === 'Available');
     }
     return getRecommendedBedsForPatient({
       requiredWardType: activePatient.requiredWardType,
       needsVentilator: activePatient.needsVentilator,
       needsIsolation: activePatient.needsIsolation,
-    });
-  }, [activePatient, beds, getRecommendedBedsForPatient]);
+    }).filter((b) => isWardAssigned(b.wardId));
+  }, [activePatient, scopedBeds, getRecommendedBedsForPatient, isWardAssigned]);
 
   useEffect(() => {
     if (recommendedBeds.length > 0) {
@@ -179,7 +196,7 @@ export const BedAllocation: React.FC = () => {
       requiredWardType: topPatient.requiredWardType,
       needsVentilator: topPatient.needsVentilator,
       needsIsolation: topPatient.needsIsolation,
-    });
+    }).filter((b) => isWardAssigned(b.wardId));
     if (recs.length === 0) return;
     const bestBed = recs[0];
     const ok = allocateBedToPatient(topPatient.id, bestBed.id);
@@ -203,7 +220,12 @@ export const BedAllocation: React.FC = () => {
             Smart Bed Allocation Workspace
           </h1>
           <p className="text-xs sm:text-sm text-[#DCE6FA] font-medium mt-1">
-            Pair triaged patients with compatible ICU and specialty ward beds based on acuity, ventilator support, and isolation criteria.
+            {isAdmin
+              ? 'Pair triaged patients with compatible ICU and specialty ward beds based on acuity, ventilator support, and isolation criteria.'
+              : `Scoped to your assigned intake wings: ${wards
+                  .filter((w) => isWardAssigned(w.id))
+                  .map((w) => w.name)
+                  .join(', ')}.`}
           </p>
         </div>
 
@@ -214,7 +236,7 @@ export const BedAllocation: React.FC = () => {
                 Available Beds
               </div>
               <div className="text-xl sm:text-2xl font-extrabold font-display text-[#619BFF] mt-0.5">
-                {beds.filter((b) => b.status === 'Available').length}
+                {scopedBeds.filter((b) => b.status === 'Available').length}
               </div>
             </div>
             <div className="rounded-2xl bg-black/20 border border-white/25 px-3.5 py-2.5 text-right sm:min-w-[135px]">

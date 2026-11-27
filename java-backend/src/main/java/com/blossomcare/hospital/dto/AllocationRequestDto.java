@@ -1,21 +1,33 @@
 package com.blossomcare.hospital.dto;
 
+import com.blossomcare.hospital.exception.InvalidAllocationRequestException;
 import jakarta.validation.constraints.NotBlank;
 
 /**
- * Data Transfer Object (DTO) for requesting bed allocation for a waiting patient.
+ * Jakarta-validated Data Transfer Object (DTO) for requesting bed allocation
+ * for a waiting patient, with optional ward-scoped {@code staffId} RBAC validation.
  */
 public class AllocationRequestDto {
 
-    @NotBlank(message = "Patient ID is required")
+    @NotBlank(message = "Patient ID is required.")
     private String patientId;
 
-    @NotBlank(message = "Bed ID or Bed Number is required")
+    @NotBlank(message = "Bed ID or Bed Number is required.")
     private String bedId;
 
+    private String staffId;
     private String staffActor = "Admissions Coordinator";
     private boolean staffOverride = false;
     private String overrideReason = "";
+
+    public void validate() {
+        if (patientId == null || patientId.isBlank()) {
+            throw new InvalidAllocationRequestException("Patient ID is required.");
+        }
+        if (bedId == null || bedId.isBlank()) {
+            throw new InvalidAllocationRequestException("Bed ID or Bed Number is required.");
+        }
+    }
 
     public String getPatientId() {
         return patientId;
@@ -31,6 +43,14 @@ public class AllocationRequestDto {
 
     public void setBedId(String bedId) {
         this.bedId = bedId;
+    }
+
+    public String getStaffId() {
+        return staffId;
+    }
+
+    public void setStaffId(String staffId) {
+        this.staffId = staffId;
     }
 
     public String getStaffActor() {
