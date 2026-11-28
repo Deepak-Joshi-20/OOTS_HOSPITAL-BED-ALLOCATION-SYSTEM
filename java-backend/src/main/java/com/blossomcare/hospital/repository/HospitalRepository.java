@@ -62,7 +62,7 @@ public class HospitalRepository {
         LocalDateTime triageBase = LocalDateTime.of(2026, 11, 1, 8, 15);
         allocationService.registerPatientForAdmission(
                 new Patient(
-                        "PAT-102", "Harold Chen-Sterling", 69, "Male", "B+",
+                        "PAT-102", "Gaurav Bansal", 69, "Male", "B+",
                         "Acute Respiratory Distress & Hypoxemia",
                         AcuityLevel.CRITICAL, WardType.ICU, true, true,
                         "Dr. Elena Vance", "+1 (555) 234-8891",
@@ -73,10 +73,10 @@ public class HospitalRepository {
         );
         allocationService.registerPatientForAdmission(
                 new Patient(
-                        "PAT-103", "Miriam Goldstein", 74, "Female", "A+",
+                        "PAT-103", "Neha Chawla", 74, "Female", "A+",
                         "Unstable Angina Requiring Continuous Telemetry",
                         AcuityLevel.HIGH, WardType.CARDIAC, false, false,
-                        "Dr. Julian Sterling", "+1 (555) 391-7742",
+                        "Dr. Siddharth Menon", "+1 (555) 391-7742",
                         "Continuous 12-lead cardiac telemetry requested.",
                         new VitalSigns(104, 95, "152/92", 37.0)
                 ),
@@ -84,10 +84,10 @@ public class HospitalRepository {
         );
         allocationService.registerPatientForAdmission(
                 new Patient(
-                        "PAT-104", "Devon Brooks", 41, "Male", "O+",
+                        "PAT-104", "Deepak Chauhan", 41, "Male", "O+",
                         "Post-Laparoscopic Appendectomy Observation",
                         AcuityLevel.MODERATE, WardType.SURGICAL, false, false,
-                        "Dr. Sophia Al-Mansoor", "+1 (555) 602-3310",
+                        "Dr. Kabir Verma", "+1 (555) 602-3310",
                         "Routine post-operative surgical recovery.",
                         new VitalSigns(82, 98, "124/80", 37.1)
                 ),
@@ -134,7 +134,7 @@ public class HospitalRepository {
                 true
         ));
         registerStaff(new Staff(
-                "STF-102", "Marcus Thorne", "admissions@aurelia-hospital.org",
+                "STF-102", "Arjun Malhotra", "admissions@aurelia-hospital.org",
                 StaffRole.ADMISSION_STAFF, "Patient Intake & Triage",
                 "Senior Admissions Coordinator",
                 "Day Shift (07:00 – 19:00)",
@@ -142,7 +142,7 @@ public class HospitalRepository {
                 true
         ));
         registerStaff(new Staff(
-                "STF-103", "Nurse Priya Kapoor", "ward@aurelia-hospital.org",
+                "STF-103", "Nurse Ananya Iyer", "ward@aurelia-hospital.org",
                 StaffRole.WARD_STAFF, "Inpatient Nursing",
                 "Charge Nurse — Critical Care",
                 "Night Shift (19:00 – 07:00)",
@@ -150,7 +150,7 @@ public class HospitalRepository {
                 true
         ));
         registerStaff(new Staff(
-                "STF-104", "Hannah Abbott", "hannah.abbott@aurelia-hospital.org",
+                "STF-104", "Dr. Siddharth Menon", "s.menon@aurelia-hospital.org",
                 StaffRole.ADMINISTRATOR, "Hospital Administration",
                 "Director of Bed Capacity",
                 "Full Campus Command (24/7)",
@@ -158,7 +158,7 @@ public class HospitalRepository {
                 true
         ));
         registerStaff(new Staff(
-                "STF-105", "Liam O'Connor", "liam.oconnor@aurelia-hospital.org",
+                "STF-105", "Kavita Deshmukh", "k.deshmukh@aurelia-hospital.org",
                 StaffRole.ADMISSION_STAFF, "Emergency Triage",
                 "Triage Intake Officer",
                 "Evening Shift (13:00 – 01:00)",
@@ -166,7 +166,7 @@ public class HospitalRepository {
                 true
         ));
         registerStaff(new Staff(
-                "STF-106", "Nurse Daniel Carter", "daniel.carter@aurelia-hospital.org",
+                "STF-106", "Nurse Rohan Kulkarni", "r.kulkarni@aurelia-hospital.org",
                 StaffRole.WARD_STAFF, "Cardiac Telemetry",
                 "Telemetry & Recovery Nurse",
                 "Day Shift (07:00 – 19:00)",

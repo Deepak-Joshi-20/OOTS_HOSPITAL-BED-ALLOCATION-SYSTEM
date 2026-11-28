@@ -60,7 +60,7 @@ class AllocationServiceTest {
     @DisplayName("01. Patient Creation, Priority Score Calculation & Encapsulation Validation")
     void test01_patientCreationAndValidation() {
         Patient criticalPatient = new Patient(
-                "PAT-001", "Harold Chen-Sterling", 69, "Male", "B+",
+                "PAT-001", "Gaurav Bansal", 69, "Male", "B+",
                 "Septic Shock", AcuityLevel.CRITICAL, WardType.ICU,
                 true, true, "Dr. Elena Vance", "555-0101", "Urgent ICU",
                 new VitalSigns(128, 89, "88/54", 39.2)
@@ -83,8 +83,8 @@ class AllocationServiceTest {
     @DisplayName("02. Bed Creation, BedFactory & Polymorphic Behavior (ICUBed vs GeneralBed)")
     void test02_bedCreationAndPolymorphism() {
         BedFactory factory = new BedFactory();
-        Ward icuWard = new Ward("WARD-ICU", "Blossom ICU", WardType.ICU, 1, "North", "Nurse Hannah", "4101", "ICU");
-        Ward genWard = new Ward("WARD-GEN", "Lotus General", WardType.GENERAL, 4, "South", "Nurse Rory", "4401", "General");
+        Ward icuWard = new Ward("WARD-ICU", "Blossom ICU", WardType.ICU, 1, "North", "Nurse Ananya", "4101", "ICU");
+        Ward genWard = new Ward("WARD-GEN", "Lotus General", WardType.GENERAL, 4, "South", "Nurse Tunde", "4401", "General");
 
         Bed icuBed = factory.createBedForWard("BED-ICU-1", "ICU-101", icuWard, BedStatus.AVAILABLE, true, true, true);
         Bed generalBed = factory.createBedForWard("BED-GEN-1", "GEN-401", genWard, BedStatus.AVAILABLE, false, false, false);
@@ -102,7 +102,7 @@ class AllocationServiceTest {
     @Test
     @DisplayName("03. Ward Assignment, Duplicate Prevention & Capacity Aggregation")
     void test03_wardAssignmentAndAggregation() {
-        Ward icuWard = new Ward("WARD-ICU", "Blossom ICU", WardType.ICU, 1, "North Wing", "Nurse Hannah", "4101", "ICU");
+        Ward icuWard = new Ward("WARD-ICU", "Blossom ICU", WardType.ICU, 1, "North Wing", "Nurse Ananya", "4101", "ICU");
         ICUBed bed1 = new ICUBed("BED-1", "ICU-101", "WARD-ICU", "Blossom ICU", 1, BedStatus.AVAILABLE, true, true);
         ICUBed bed2 = new ICUBed("BED-2", "ICU-102", "WARD-ICU", "Blossom ICU", 1, BedStatus.CLEANING, true, false);
 
@@ -125,10 +125,10 @@ class AllocationServiceTest {
     void test04_successfulBedAllocation() {
         AllocationService service = createTestHospitalService();
         Patient cardiacPatient = new Patient(
-                "PAT-201", "Miriam Goldstein", 74, "Female",
+                "PAT-201", "Neha Chawla", 74, "Female",
                 "Unstable Angina", AcuityLevel.HIGH, WardType.CARDIAC, false, false
         );
-        service.registerPatientForAdmission(cardiacPatient, "Nurse Clara");
+        service.registerPatientForAdmission(cardiacPatient, "Nurse Wei-Lin");
 
         Admission admission = service.allocateBed("PAT-201", "CARD-201");
 
@@ -185,8 +185,8 @@ class AllocationServiceTest {
     @DisplayName("07. Invalid Allocation Requests (Mismatch, Blank Override Reason, Duplicate Admission)")
     void test07_invalidAllocationRequests() {
         AllocationService service = createTestHospitalService();
-        Patient patient = new Patient("PAT-501", "Devon Brooks", 41, "Male", "Appendectomy", AcuityLevel.MODERATE, WardType.SURGICAL, false, false);
-        service.registerPatientForAdmission(patient, "Nurse Clara");
+        Patient patient = new Patient("PAT-501", "Deepak Chauhan", 41, "Male", "Appendectomy", AcuityLevel.MODERATE, WardType.SURGICAL, false, false);
+        service.registerPatientForAdmission(patient, "Nurse Wei-Lin");
 
         assertThrows(InvalidAllocationRequestException.class, () -> service.allocateBed("PAT-501", "GEN-401"));
         assertThrows(InvalidAllocationRequestException.class, () ->
@@ -229,7 +229,7 @@ class AllocationServiceTest {
     @DisplayName("09. Role-Based & Ward-Scoped Staff RBAC Authorization")
     void test09_staffOverrideAndWardScopedRbac() {
         AllocationService service = createTestHospitalService();
-        Patient generalPatient = new Patient("PAT-601", "Ananya Chatterjee", 29, "Female", "Dehydration", AcuityLevel.STABLE, WardType.GENERAL, false, false);
+        Patient generalPatient = new Patient("PAT-601", "Amrita Sengupta", 29, "Female", "Dehydration", AcuityLevel.STABLE, WardType.GENERAL, false, false);
         service.registerPatientForAdmission(generalPatient, "Admissions");
 
         // 1. Ward Staff lacks ALLOCATE_BEDS & OVERRIDE_ALLOCATION_POLICY permission
@@ -238,7 +238,7 @@ class AllocationServiceTest {
 
         // 2. Admission staff assigned ONLY to WARD-GEN cannot allocate in WARD-SURG
         Staff genOnlyAdmissionOfficer = new Staff(
-                "STF-105", "Liam O'Connor", "liam@aurelia-hospital.org",
+                "STF-105", "Kavita Deshmukh", "k.deshmukh@aurelia-hospital.org",
                 StaffRole.ADMISSION_STAFF, "Emergency Triage", "Triage Officer",
                 "Evening Shift", List.of("WARD-GEN"), true
         );
@@ -258,7 +258,7 @@ class AllocationServiceTest {
     @DisplayName("10. Patient Discharge, Bed Release & Occupancy Report")
     void test10_dischargeBedReleaseAndOccupancyReport() {
         AllocationService service = createTestHospitalService();
-        Patient patient = new Patient("PAT-701", "Arthur Pendelton", 72, "Male", "Heart Failure", AcuityLevel.CRITICAL, WardType.ICU, true, true);
+        Patient patient = new Patient("PAT-701", "Prakash Verma", 72, "Male", "Heart Failure", AcuityLevel.CRITICAL, WardType.ICU, true, true);
         service.registerPatientForAdmission(patient, "Dr. Vance");
         service.allocateBed("PAT-701", "ICU-101");
 
@@ -282,14 +282,60 @@ class AllocationServiceTest {
         assertEquals(1, afterSanitization.getCompletedDischargesCount());
     }
 
+    @Test
+    @DisplayName("11. Multi-Strategy Allocation Policy (Clinical vs Strict vs Emergency Surge)")
+    void test11_multiStrategyBedAllocationPolicies() {
+        AllocationService service = createTestHospitalService();
+        Patient surgeCandidate = new Patient(
+                "PAT-STRAT-1", "Vikram Desai", 59, "Male",
+                "Observation Trauma", AcuityLevel.MODERATE, WardType.SURGICAL, false, false
+        );
+        service.registerPatientForAdmission(surgeCandidate, "Triage");
+
+        // Strict policy rejects cross-ward override into General Ward GEN-401
+        assertThrows(InvalidAllocationRequestException.class, () ->
+                service.allocateBed("PAT-STRAT-1", "GEN-401", "Dr. Vance", true, "Surge boarding", "strict"));
+
+        // Surge policy permits controlled overflow placement into GEN-401 without manual override
+        Admission surgeAdm = service.allocateBed("PAT-STRAT-1", "GEN-401", "Surge Command", false, "", "surge");
+        assertEquals("BED-GEN-401", surgeAdm.getBed().getId());
+        assertEquals(PatientStatus.ADMITTED, surgeCandidate.getStatus());
+    }
+
+    @Test
+    @DisplayName("12. Inter-Ward Patient Bed Transfer Transitions Source Bed, Target Bed & Admission State")
+    void test12_interWardPatientBedTransfer() {
+        AllocationService service = createTestHospitalService();
+        Patient patient = new Patient(
+                "PAT-XFER-1", "Divya Nambiar", 65, "Female",
+                "Post-MI Cardiac Monitoring", AcuityLevel.HIGH, WardType.CARDIAC, false, false
+        );
+        service.registerPatientForAdmission(patient, "Dr. Siddharth Menon");
+        Admission initialAdm = service.allocateBed("PAT-XFER-1", "CARD-201");
+
+        // Transfer from CARD-201 -> CARD-202 (isolation step-up)
+        Admission transferredAdm = service.transferPatientBed(
+                "PAT-XFER-1", "CARD-202", "Dr. Elena Vance",
+                "Protective isolation precaution step-up", false, "clinical", BedStatus.CLEANING
+        );
+
+        assertEquals(Admission.AdmissionState.TRANSFERRED, initialAdm.getState());
+        assertEquals(Admission.AdmissionState.ACTIVE, transferredAdm.getState());
+        assertEquals(BedStatus.CLEANING, service.getBedByIdOrNumber("CARD-201").getStatus());
+        assertNull(service.getBedByIdOrNumber("CARD-201").getPatientId());
+        assertEquals(BedStatus.OCCUPIED, service.getBedByIdOrNumber("CARD-202").getStatus());
+        assertEquals("PAT-XFER-1", service.getBedByIdOrNumber("CARD-202").getPatientId());
+        assertEquals("BED-CARD-202", patient.getAssignedBedId());
+    }
+
     private AllocationService createTestHospitalService() {
         AllocationService service = new AllocationService();
         BedFactory factory = new BedFactory();
 
-        Ward icuWard = new Ward("WARD-ICU", "Blossom ICU", WardType.ICU, 1, "North", "Nurse Hannah", "4101", "ICU");
-        Ward cardiacWard = new Ward("WARD-CARD", "Rosewood Cardiac", WardType.CARDIAC, 2, "East", "Nurse Julian", "4201", "Cardiac");
-        Ward surgicalWard = new Ward("WARD-SURG", "Magnolia Surgical", WardType.SURGICAL, 3, "West", "Nurse Chapel", "4301", "Surgical");
-        Ward generalWard = new Ward("WARD-GEN", "Lotus General", WardType.GENERAL, 4, "South", "Nurse Rory", "4401", "General");
+        Ward icuWard = new Ward("WARD-ICU", "Blossom ICU", WardType.ICU, 1, "North", "Nurse Ananya", "4101", "ICU");
+        Ward cardiacWard = new Ward("WARD-CARD", "Rosewood Cardiac", WardType.CARDIAC, 2, "East", "Nurse Wei-Lin", "4201", "Cardiac");
+        Ward surgicalWard = new Ward("WARD-SURG", "Magnolia Surgical", WardType.SURGICAL, 3, "West", "Nurse Beatriz", "4301", "Surgical");
+        Ward generalWard = new Ward("WARD-GEN", "Lotus General", WardType.GENERAL, 4, "South", "Nurse Tunde", "4401", "General");
 
         service.registerWard(icuWard);
         service.registerWard(cardiacWard);

@@ -42,7 +42,7 @@ public class PatientRegistrationDto {
     private boolean needsIsolation;
 
     @JsonAlias("attendingPhysician")
-    private String attendingDoctor = "Dr. Julian Sterling";
+    private String attendingDoctor = "Dr. Siddharth Menon";
 
     @JsonAlias("contactPhone")
     private String emergencyContact = "+1 (555) 019-2831";

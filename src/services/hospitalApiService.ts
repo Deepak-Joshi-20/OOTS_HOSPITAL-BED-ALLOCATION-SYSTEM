@@ -1,6 +1,7 @@
 import {
   AcuityLevel,
   AdmissionRecord,
+  AllocationPolicyMode,
   BedStatus,
   DischargeRecord,
   EquipmentAvailability,
@@ -224,12 +225,32 @@ export const hospitalApiService = {
       }),
     }),
 
+  getAllocationPolicies: () =>
+    requestJson<
+      Array<{
+        key: AllocationPolicyMode;
+        name: string;
+        description: string;
+        strategyClass: string;
+        defaultPolicy: boolean;
+      }>
+    >('/allocations/policies'),
+
+  getRecommendedBeds: (
+    patientId: string,
+    policyMode: AllocationPolicyMode = 'clinical'
+  ) =>
+    requestJson<HospitalBed[]>(
+      `/beds/recommendations/${encodeURIComponent(patientId)}?policy=${encodeURIComponent(policyMode)}`
+    ),
+
   allocateBed: (
     patientId: string,
     bedId: string,
     staffOverride = false,
     staffActor = 'Admissions Coordinator',
-    overrideReason = ''
+    overrideReason = '',
+    policyMode: AllocationPolicyMode = 'clinical'
   ) =>
     requestJson<AdmissionRecord>('/allocations', {
       method: 'POST',
@@ -239,6 +260,27 @@ export const hospitalApiService = {
         staffActor,
         staffOverride,
         overrideReason,
+        policyMode,
+      }),
+    }),
+
+  transferBed: (
+    patientId: string,
+    targetBedId: string,
+    transferReason = 'Clinical Step-Down / Acuity Reassignment',
+    staffId?: string,
+    staffActor = 'Admissions Coordinator',
+    policyMode: AllocationPolicyMode = 'clinical'
+  ) =>
+    requestJson<AdmissionRecord>('/allocations/transfer', {
+      method: 'POST',
+      body: JSON.stringify({
+        patientId,
+        targetBedId,
+        staffId,
+        staffActor,
+        transferReason,
+        policyMode,
       }),
     }),
 

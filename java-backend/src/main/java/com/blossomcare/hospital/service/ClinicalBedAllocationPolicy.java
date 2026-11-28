@@ -24,7 +24,7 @@ import java.util.stream.Collectors;
  *       an explicit {@code staffOverride} is provided.</li>
  * </ul>
  */
-@Service
+@Service("clinical")
 @Primary
 public class ClinicalBedAllocationPolicy implements BedAllocationPolicy {
 

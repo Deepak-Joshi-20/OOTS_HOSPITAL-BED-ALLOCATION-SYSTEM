@@ -19,6 +19,7 @@ public class AllocationRequestDto {
     private String staffActor = "Admissions Coordinator";
     private boolean staffOverride = false;
     private String overrideReason = "";
+    private String policyMode = "clinical";
 
     public void validate() {
         if (patientId == null || patientId.isBlank()) {
@@ -75,5 +76,13 @@ public class AllocationRequestDto {
 
     public void setOverrideReason(String overrideReason) {
         this.overrideReason = overrideReason;
+    }
+
+    public String getPolicyMode() {
+        return policyMode;
+    }
+
+    public void setPolicyMode(String policyMode) {
+        this.policyMode = policyMode;
     }
 }

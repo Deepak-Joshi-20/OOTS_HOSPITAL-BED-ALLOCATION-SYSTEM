@@ -7,10 +7,15 @@ import {
   Activity,
   Shield,
   X,
+  ArrowRightLeft,
+  CheckCircle2,
+  Map as MapIcon,
+  LayoutGrid,
 } from 'lucide-react';
 import { useHospital } from '../context/HospitalContext';
 import { useAuth } from '../context/AuthContext';
 import { AccessDeniedPanel } from '../components/common/LuxeMedicalArtwork';
+import { WardFloorPlanHeatmap } from '../components/beds/WardFloorPlanHeatmap';
 import { BedStatus, HospitalBed } from '../types/hospital';
 
 export const BedManagement: React.FC = () => {
@@ -20,6 +25,7 @@ export const BedManagement: React.FC = () => {
     waitingQueue,
     updateBedStatus,
     allocateBedToPatient,
+    transferPatientBed,
     addNewBed,
   } = useHospital();
   const { currentUser, hasPermission, isWardAssigned } = useAuth();
@@ -32,7 +38,13 @@ export const BedManagement: React.FC = () => {
 
   const [selectedWardId, setSelectedWardId] = useState<string>('ALL');
   const [statusFilter, setStatusFilter] = useState<'ALL' | BedStatus>('ALL');
+  const [viewMode, setViewMode] = useState<'heatmap' | 'grid'>('heatmap');
   const [selectedBed, setSelectedBed] = useState<HospitalBed | null>(null);
+  const [transferTargetBedId, setTransferTargetBedId] = useState<string>('');
+  const [transferReason, setTransferReason] = useState<string>(
+    'Clinical Step-Down / Acuity Reassignment'
+  );
+  const [transferBanner, setTransferBanner] = useState<string | null>(null);
   const [addModalOpen, setAddModalOpen] = useState(false);
 
   const [newBedNum, setNewBedNum] = useState('ICU-09');
@@ -51,6 +63,14 @@ export const BedManagement: React.FC = () => {
     [beds, isWardAssigned]
   );
 
+  const visibleWards = useMemo(
+    () =>
+      selectedWardId === 'ALL'
+        ? scopedWards
+        : scopedWards.filter((w) => w.id === selectedWardId),
+    [scopedWards, selectedWardId]
+  );
+
   const filteredBeds = useMemo(() => {
     return scopedBeds.filter((b) => {
       const matchesWard =
@@ -60,6 +80,14 @@ export const BedManagement: React.FC = () => {
       return matchesWard && matchesStatus;
     });
   }, [scopedBeds, selectedWardId, statusFilter]);
+
+  const openBedModal = (bed: HospitalBed) => {
+    setSelectedBed(bed);
+    const firstAvailable = scopedBeds.find(
+      (b) => b.status === 'Available' && b.id !== bed.id
+    );
+    setTransferTargetBedId(firstAvailable?.id || '');
+  };
 
   const handleCreateBed = (e: React.FormEvent) => {
     e.preventDefault();
@@ -85,28 +113,73 @@ export const BedManagement: React.FC = () => {
         <div>
           <h1 className="text-xl sm:text-2xl font-bold font-display">
             {isAdmin
-              ? 'Interactive Hospital Bed Grid'
-              : 'Assigned Ward Bed Grid'}
+              ? 'Hospital Floor Plan & Real-Time Bed Heatmap'
+              : 'Assigned Ward Floor Plan & Bed Grid'}
           </h1>
           <p className="text-xs sm:text-sm text-[#DCE6FA] mt-1 font-medium">
             {isAdmin
-              ? 'Monitor real-time bed occupancy, ventilator readiness, sanitization turnover, and direct patient assignment.'
+              ? 'Monitor live ward bays, color-coded occupancy status, ventilator readiness, sanitization turnover, and direct patient assignment.'
               : `Assigned Scope: ${scopedWards
                   .map((w) => w.name)
                   .join(', ')} · ${currentUser?.assignedShift || 'Active Shift'}`}
           </p>
         </div>
 
-        {hasPermission('manage_wards') && (
-          <button
-            onClick={() => setAddModalOpen(true)}
-            className="inline-flex items-center gap-2 rounded-xl bg-[#4169E1] hover:bg-[#3256C9] px-4 py-2.5 text-xs font-bold text-white self-start sm:self-auto cursor-pointer"
-          >
-            <Plus className="h-4 w-4" />
-            <span>Commission New Bed</span>
-          </button>
-        )}
+        <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-auto">
+          <div className="inline-flex rounded-xl bg-white/10 p-1 border border-white/15">
+            <button
+              type="button"
+              onClick={() => setViewMode('heatmap')}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition-colors cursor-pointer ${
+                viewMode === 'heatmap'
+                  ? 'bg-[#4169E1] text-white shadow-xs'
+                  : 'text-white/85 hover:text-white'
+              }`}
+            >
+              <MapIcon className="h-3.5 w-3.5" />
+              <span>Floor Plan Heatmap</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('grid')}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition-colors cursor-pointer ${
+                viewMode === 'grid'
+                  ? 'bg-[#4169E1] text-white shadow-xs'
+                  : 'text-white/85 hover:text-white'
+              }`}
+            >
+              <LayoutGrid className="h-3.5 w-3.5" />
+              <span>Card Grid</span>
+            </button>
+          </div>
+
+          {hasPermission('manage_wards') && (
+            <button
+              onClick={() => setAddModalOpen(true)}
+              className="inline-flex items-center gap-2 rounded-xl bg-[#4169E1] hover:bg-[#3256C9] px-4 py-2.5 text-xs font-bold text-white cursor-pointer"
+            >
+              <Plus className="h-4 w-4" />
+              <span>Commission New Bed</span>
+            </button>
+          )}
+        </div>
       </div>
+
+      {transferBanner && (
+        <div className="rounded-2xl bg-[#E8E4FF] border border-[#8975D5]/50 px-5 py-3 flex items-center justify-between gap-3 text-xs text-[#202B52]">
+          <div className="flex items-center gap-2 font-semibold">
+            <CheckCircle2 className="h-4 w-4 text-[#4169E1] shrink-0" />
+            <span>{transferBanner}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setTransferBanner(null)}
+            className="text-[11px] font-bold text-[#4169E1] hover:underline cursor-pointer"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
 
       {/* Ward Tabs & Status Filters */}
       <div className="rounded-2xl border border-[#D5E0F2] bg-white p-3.5 sm:p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
@@ -137,27 +210,43 @@ export const BedManagement: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0 sm:flex-wrap no-scrollbar">
-          {(['ALL', 'Available', 'Occupied', 'Cleaning', 'Maintenance'] as const).map(
-            (st) => (
-              <button
-                key={st}
-                onClick={() => setStatusFilter(st)}
-                className={`shrink-0 rounded-xl px-3 py-1.5 text-xs font-bold transition-colors cursor-pointer ${
-                  statusFilter === st
-                    ? 'bg-[#8975D5] text-white'
-                    : 'bg-[#E9EFF8] text-[#252D43] hover:bg-[#E8E4FF]'
-                }`}
-              >
-                {st}
-              </button>
-            )
-          )}
+          {(
+            [
+              { key: 'ALL', label: 'All' },
+              { key: 'Available', label: 'Available' },
+              { key: 'Occupied', label: 'Occupied' },
+              { key: 'Cleaning', label: 'Cleaning' },
+              { key: 'Maintenance', label: 'Out of Service' },
+            ] as const
+          ).map((st) => (
+            <button
+              key={st.key}
+              onClick={() => setStatusFilter(st.key)}
+              className={`shrink-0 rounded-xl px-3 py-1.5 text-xs font-bold transition-colors cursor-pointer ${
+                statusFilter === st.key
+                  ? 'bg-[#8975D5] text-white'
+                  : 'bg-[#E9EFF8] text-[#252D43] hover:bg-[#E8E4FF]'
+              }`}
+            >
+              {st.label}
+            </button>
+          ))}
         </div>
       </div>
 
-      {/* Visual Floorplan Bed Grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-4">
-        {filteredBeds.map((bed) => {
+      {/* Primary View: Visual Architectural Floor Plan Heatmap OR Detailed Card Grid */}
+      {viewMode === 'heatmap' ? (
+        <WardFloorPlanHeatmap
+          wards={visibleWards}
+          beds={filteredBeds}
+          allScopedBeds={scopedBeds}
+          statusFilter={statusFilter}
+          onStatusFilterChange={setStatusFilter}
+          onSelectBed={openBedModal}
+        />
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-4">
+          {filteredBeds.map((bed) => {
           const cardStyle =
             bed.status === 'Available'
               ? 'border-2 border-[#4169E1]/60 bg-white text-[#252D43] hover:shadow-md'
@@ -170,7 +259,7 @@ export const BedManagement: React.FC = () => {
           return (
             <div
               key={bed.id}
-              onClick={() => setSelectedBed(bed)}
+              onClick={() => openBedModal(bed)}
               className={`cursor-pointer rounded-3xl p-5 flex flex-col justify-between transition-all ${cardStyle}`}
             >
               <div>
@@ -200,7 +289,9 @@ export const BedManagement: React.FC = () => {
                         : 'bg-[#C4382B] text-white'
                     }`}
                   >
-                    {bed.status.toUpperCase()}
+                    {bed.status === 'Maintenance'
+                      ? 'OUT OF SERVICE'
+                      : bed.status.toUpperCase()}
                   </span>
                 </div>
 
@@ -270,7 +361,8 @@ export const BedManagement: React.FC = () => {
             </div>
           );
         })}
-      </div>
+        </div>
+      )}
 
       {/* Bed Control & Quick Assignment Modal */}
       {selectedBed && (
@@ -297,7 +389,9 @@ export const BedManagement: React.FC = () => {
               <div className="flex justify-between">
                 <span className="text-[#5A6582]">Current Status:</span>
                 <span className="font-bold text-[#4169E1]">
-                  {selectedBed.status}
+                  {selectedBed.status === 'Maintenance'
+                    ? 'Out of Service (Maintenance)'
+                    : selectedBed.status}
                 </span>
               </div>
               {selectedBed.patientName && (
@@ -349,6 +443,75 @@ export const BedManagement: React.FC = () => {
                 </div>
               )}
 
+            {/* Inter-Ward Bed Transfer Control for Occupied Beds */}
+            {selectedBed.status === 'Occupied' &&
+              selectedBed.patientId &&
+              hasPermission('allocate_beds') && (
+                <div className="space-y-2.5 pt-2 border-t border-[#E2E9F5]">
+                  <div className="font-bold text-[#252D43] flex items-center gap-1.5">
+                    <ArrowRightLeft className="h-3.5 w-3.5 text-[#4169E1]" />
+                    <span>Inter-Ward Bed Transfer (Step-Down / Escalation):</span>
+                  </div>
+                  {scopedBeds.filter(
+                    (b) => b.status === 'Available' && b.id !== selectedBed.id
+                  ).length === 0 ? (
+                    <div className="rounded-xl bg-[#F4F7FC] p-3 text-[11px] text-[#5A6582]">
+                      No available destination beds in your assigned wards right now.
+                    </div>
+                  ) : (
+                    <>
+                      <select
+                        value={transferTargetBedId}
+                        onChange={(e) => setTransferTargetBedId(e.target.value)}
+                        className="w-full rounded-xl border border-[#D5E0F2] bg-[#F4F7FC] px-3 py-2 font-semibold text-[#252D43]"
+                      >
+                        {scopedBeds
+                          .filter(
+                            (b) => b.status === 'Available' && b.id !== selectedBed.id
+                          )
+                          .map((b) => (
+                            <option key={b.id} value={b.id}>
+                              {b.bedNumber} — {b.wardName} ({b.wardType}
+                              {b.hasVentilator ? ' · Vent' : ''}
+                              {b.isolationCapable ? ' · Iso' : ''})
+                            </option>
+                          ))}
+                      </select>
+                      <input
+                        type="text"
+                        value={transferReason}
+                        onChange={(e) => setTransferReason(e.target.value)}
+                        placeholder="Transfer reason (e.g., Step-down after extubation)"
+                        className="w-full rounded-xl border border-[#D5E0F2] bg-[#F4F7FC] px-3 py-2 text-[#252D43]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!selectedBed.patientId || !transferTargetBedId) return;
+                          const targetObj = beds.find(
+                            (b) => b.id === transferTargetBedId
+                          );
+                          const res = transferPatientBed(
+                            selectedBed.patientId,
+                            transferTargetBedId,
+                            transferReason
+                          );
+                          if (res.ok) {
+                            setTransferBanner(
+                              `Transferred ${selectedBed.patientName || selectedBed.patientId} from ${selectedBed.bedNumber} (Cleaning) to ${targetObj?.bedNumber || transferTargetBedId} (${targetObj?.wardName || ''}).`
+                            );
+                            setSelectedBed(null);
+                          }
+                        }}
+                        className="w-full rounded-xl bg-[#202B52] hover:bg-[#4169E1] py-2.5 font-bold text-white transition-colors cursor-pointer"
+                      >
+                        Confirm Inter-Ward Patient Transfer
+                      </button>
+                    </>
+                  )}
+                </div>
+              )}
+
             {/* Update Bed Status Controls */}
             {hasPermission('update_bed_status') && (
               <div className="space-y-2 pt-2 border-t border-[#E2E9F5]">
@@ -381,7 +544,7 @@ export const BedManagement: React.FC = () => {
                     }}
                     className="rounded-xl bg-[#FFE3D9] hover:bg-[#C4382B] py-2 font-bold text-[#B83227] hover:text-white transition-colors cursor-pointer"
                   >
-                    Maintenance
+                    Out of Service
                   </button>
                 </div>
               </div>

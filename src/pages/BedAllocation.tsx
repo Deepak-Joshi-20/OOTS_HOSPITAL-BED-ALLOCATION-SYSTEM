@@ -13,11 +13,13 @@ import {
   ShieldCheck,
   Layers,
   Zap,
+  Siren,
 } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
 import { useHospital } from '../context/HospitalContext';
 import { useAuth } from '../context/AuthContext';
 import { AccessDeniedPanel } from '../components/common/LuxeMedicalArtwork';
+import { AllocationPolicyMode } from '../types/hospital';
 
 export const BedAllocation: React.FC = () => {
   const {
@@ -25,13 +27,18 @@ export const BedAllocation: React.FC = () => {
     patients,
     wards,
     beds,
+    allocationPolicyMode,
+    setAllocationPolicyMode,
     allocateBedToPatient,
+    simulateEmergencySurge,
     getRecommendedBedsForPatient,
   } = useHospital();
   const { currentUser, hasPermission, isWardAssigned } = useAuth();
   const [searchParams] = useSearchParams();
 
   const canAllocate = hasPermission('allocate_beds');
+  const canSimulateSurge =
+    hasPermission('create_admissions') || hasPermission('manage_patients');
   const isAdmin = currentUser?.role === 'Administrator';
 
   const assignedWardTypes = useMemo(
@@ -92,12 +99,21 @@ export const BedAllocation: React.FC = () => {
     if (!activePatient) {
       return scopedBeds.filter((b) => b.status === 'Available');
     }
-    return getRecommendedBedsForPatient({
-      requiredWardType: activePatient.requiredWardType,
-      needsVentilator: activePatient.needsVentilator,
-      needsIsolation: activePatient.needsIsolation,
-    }).filter((b) => isWardAssigned(b.wardId));
-  }, [activePatient, scopedBeds, getRecommendedBedsForPatient, isWardAssigned]);
+    return getRecommendedBedsForPatient(
+      {
+        requiredWardType: activePatient.requiredWardType,
+        needsVentilator: activePatient.needsVentilator,
+        needsIsolation: activePatient.needsIsolation,
+      },
+      allocationPolicyMode
+    ).filter((b) => isWardAssigned(b.wardId));
+  }, [
+    activePatient,
+    scopedBeds,
+    getRecommendedBedsForPatient,
+    allocationPolicyMode,
+    isWardAssigned,
+  ]);
 
   useEffect(() => {
     if (recommendedBeds.length > 0) {
@@ -143,10 +159,33 @@ export const BedAllocation: React.FC = () => {
       penalty = 60;
     }
 
+    const strategyBonus =
+      allocationPolicyMode === 'strict'
+        ? selectedBedObj.wardType === activePatient.requiredWardType
+          ? 5
+          : -40
+        : allocationPolicyMode === 'surge'
+        ? selectedBedObj.wardType === activePatient.requiredWardType
+          ? 10
+          : selectedBedObj.hasTelemetryMonitor
+          ? 15
+          : 0
+        : 0;
+
     const totalScore = Math.max(
       0,
-      wardMatchPoints + ventPoints + isoPoints + icuBonusPoints - penalty
+      Math.min(
+        100,
+        wardMatchPoints + ventPoints + isoPoints + icuBonusPoints + strategyBonus - penalty
+      )
     );
+
+    const strategyClassName =
+      allocationPolicyMode === 'strict'
+        ? 'StrictSpecialtyAllocationPolicy'
+        : allocationPolicyMode === 'surge'
+        ? 'EmergencySurgeAllocationPolicy'
+        : 'ClinicalBedAllocationPolicy';
 
     const isSuitable = isIcuSubclass
       ? (!activePatient.needsVentilator || selectedBedObj.hasVentilator) &&
@@ -157,20 +196,23 @@ export const BedAllocation: React.FC = () => {
       : activePatient.acuity !== 'Critical' &&
         !activePatient.needsVentilator &&
         (!activePatient.needsIsolation || selectedBedObj.isolationCapable) &&
-        selectedBedObj.wardType === activePatient.requiredWardType;
+        (allocationPolicyMode === 'surge' ||
+          selectedBedObj.wardType === activePatient.requiredWardType);
 
     return {
       subclassName,
+      strategyClassName,
       isIcuSubclass,
       wardMatchPoints,
       ventPoints,
       isoPoints,
       icuBonusPoints,
+      strategyBonus,
       penalty,
       totalScore,
       isSuitable,
     };
-  }, [activePatient, selectedBedObj]);
+  }, [activePatient, selectedBedObj, allocationPolicyMode]);
 
   if (!canAllocate) {
     return (
@@ -181,10 +223,14 @@ export const BedAllocation: React.FC = () => {
   const handleConfirmAllocation = () => {
     if (!activePatient || !selectedBedId) return;
     const chosenBed = beds.find((b) => b.id === selectedBedId);
-    const ok = allocateBedToPatient(activePatient.id, selectedBedId);
+    const ok = allocateBedToPatient(
+      activePatient.id,
+      selectedBedId,
+      allocationPolicyMode
+    );
     if (ok && chosenBed) {
       setLastAllocatedBanner(
-        `Assigned ${activePatient.name} (${activePatient.mrn}) to Bed ${chosenBed.bedNumber} in ${chosenBed.wardName}.`
+        `Assigned ${activePatient.name} (${activePatient.mrn}) to Bed ${chosenBed.bedNumber} in ${chosenBed.wardName} under [${allocationPolicyMode.toUpperCase()}] strategy.`
       );
     }
   };
@@ -192,19 +238,33 @@ export const BedAllocation: React.FC = () => {
   const handleAutoAssignTopPriority = () => {
     if (waitingPatients.length === 0) return;
     const topPatient = waitingPatients[0];
-    const recs = getRecommendedBedsForPatient({
-      requiredWardType: topPatient.requiredWardType,
-      needsVentilator: topPatient.needsVentilator,
-      needsIsolation: topPatient.needsIsolation,
-    }).filter((b) => isWardAssigned(b.wardId));
+    const recs = getRecommendedBedsForPatient(
+      {
+        requiredWardType: topPatient.requiredWardType,
+        needsVentilator: topPatient.needsVentilator,
+        needsIsolation: topPatient.needsIsolation,
+      },
+      allocationPolicyMode
+    ).filter((b) => isWardAssigned(b.wardId));
     if (recs.length === 0) return;
     const bestBed = recs[0];
-    const ok = allocateBedToPatient(topPatient.id, bestBed.id);
+    const ok = allocateBedToPatient(
+      topPatient.id,
+      bestBed.id,
+      allocationPolicyMode
+    );
     if (ok) {
       setLastAllocatedBanner(
         `Auto-Allocated Priority #1 Patient ${topPatient.name} (${topPatient.mrn}) to Optimal Match ${bestBed.bedNumber} (${bestBed.wardName}).`
       );
     }
+  };
+
+  const handleSimulateSurge = () => {
+    const injected = simulateEmergencySurge();
+    setLastAllocatedBanner(
+      `Simulated Emergency Surge Intake: ${injected.length} mixed-acuity trauma/cardiac cases added to the priority triage queue.`
+    );
   };
 
   return (
@@ -229,7 +289,7 @@ export const BedAllocation: React.FC = () => {
           </p>
         </div>
 
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 w-full md:w-auto">
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 w-full md:w-auto">
           <div className="grid grid-cols-2 gap-3 w-full sm:w-auto">
             <div className="rounded-2xl bg-black/20 border border-white/25 px-3.5 py-2.5 text-right sm:min-w-[125px]">
               <div className="text-[10px] font-bold uppercase tracking-wider text-[#DCE6FA]">
@@ -249,16 +309,72 @@ export const BedAllocation: React.FC = () => {
             </div>
           </div>
 
-          {waitingPatients.length > 0 && recommendedBeds.length > 0 && (
-            <button
-              type="button"
-              onClick={handleAutoAssignTopPriority}
-              className="inline-flex items-center justify-center gap-1.5 rounded-2xl bg-[#4169E1] hover:bg-[#3256C9] px-4 py-3 text-xs font-bold text-white shadow-md transition-all cursor-pointer whitespace-nowrap"
-            >
-              <Zap className="h-4 w-4" />
-              <span>Auto-Allocate #1 Priority</span>
-            </button>
-          )}
+          <div className="flex flex-wrap sm:flex-nowrap gap-2">
+            {canSimulateSurge && (
+              <button
+                type="button"
+                onClick={handleSimulateSurge}
+                className="inline-flex items-center justify-center gap-1.5 rounded-2xl bg-[#D94E43] hover:bg-[#B83227] px-3.5 py-3 text-xs font-bold text-white shadow-md transition-all cursor-pointer whitespace-nowrap"
+              >
+                <Siren className="h-4 w-4" />
+                <span>Simulate Surge</span>
+              </button>
+            )}
+            {waitingPatients.length > 0 && recommendedBeds.length > 0 && (
+              <button
+                type="button"
+                onClick={handleAutoAssignTopPriority}
+                className="inline-flex items-center justify-center gap-1.5 rounded-2xl bg-[#4169E1] hover:bg-[#3256C9] px-4 py-3 text-xs font-bold text-white shadow-md transition-all cursor-pointer whitespace-nowrap"
+              >
+                <Zap className="h-4 w-4" />
+                <span>Auto-Allocate #1</span>
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Multi-Strategy Allocation Policy Selector (Strategy Pattern Switcher) */}
+      <div className="rounded-2xl bg-white border border-[#D5E0F2] p-3.5 sm:p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3 shadow-xs">
+        <div>
+          <div className="text-xs font-bold text-[#252D43]">
+            Bed Allocation Strategy Engine (Polymorphic <code>BedAllocationPolicy</code> Bean)
+          </div>
+          <p className="text-[11px] text-[#5A6582]">
+            Switch active Spring scoring strategy between balanced clinical suitability, strict specialty compliance, or disaster surge overflow.
+          </p>
+        </div>
+        <div className="grid grid-cols-3 gap-2">
+          {(
+            [
+              { key: 'clinical', label: 'Clinical Balanced', desc: '50/25/20 + ICU Guard' },
+              { key: 'strict', label: 'Strict Specialty', desc: 'Exact Ward + Hardware' },
+              { key: 'surge', label: 'Emergency Surge', desc: 'Overflow Step-Down' },
+            ] as Array<{ key: AllocationPolicyMode; label: string; desc: string }>
+          ).map((policy) => {
+            const active = allocationPolicyMode === policy.key;
+            return (
+              <button
+                key={policy.key}
+                type="button"
+                onClick={() => setAllocationPolicyMode(policy.key)}
+                className={`rounded-xl px-3 py-2 text-left border transition-all cursor-pointer ${
+                  active
+                    ? 'bg-[#202B52] text-white border-[#4169E1] shadow-sm'
+                    : 'bg-[#F4F7FC] text-[#252D43] border-[#D5E0F2] hover:bg-[#E9EFF8]'
+                }`}
+              >
+                <div className="text-[11px] font-bold leading-tight">{policy.label}</div>
+                <div
+                  className={`text-[10px] mt-0.5 ${
+                    active ? 'text-[#DCE6FA]' : 'text-[#5A6582]'
+                  }`}
+                >
+                  {policy.desc}
+                </div>
+              </button>
+            );
+          })}
         </div>
       </div>
 
@@ -584,7 +700,7 @@ export const BedAllocation: React.FC = () => {
                 </span>
               </div>
               <div className="font-mono text-[11px] font-bold text-[#252D43]">
-                calculateSuitabilityScore(patient)
+                {oopSuitabilityAnalysis.strategyClassName}
               </div>
               <div className="text-[11px] text-[#5A6582] space-y-1 pt-1 font-mono">
                 <div className="flex justify-between">
@@ -596,9 +712,10 @@ export const BedAllocation: React.FC = () => {
                   <strong className="text-[#252D43]">+{oopSuitabilityAnalysis.ventPoints}</strong>
                 </div>
                 <div className="flex justify-between">
-                  <span>Isolation / ICU Bonus:</span>
+                  <span>Isolation / Policy Delta:</span>
                   <strong className="text-[#252D43]">
-                    +{oopSuitabilityAnalysis.isoPoints + oopSuitabilityAnalysis.icuBonusPoints}
+                    {oopSuitabilityAnalysis.isoPoints + oopSuitabilityAnalysis.icuBonusPoints + oopSuitabilityAnalysis.strategyBonus >= 0 ? '+' : ''}
+                    {oopSuitabilityAnalysis.isoPoints + oopSuitabilityAnalysis.icuBonusPoints + oopSuitabilityAnalysis.strategyBonus}
                   </strong>
                 </div>
               </div>

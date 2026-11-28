@@ -65,7 +65,7 @@ export const PatientManagement: React.FC = () => {
   const [requiredWardType, setRequiredWardType] = useState<WardType>('Cardiac');
   const [needsVentilator, setNeedsVentilator] = useState(false);
   const [needsIsolation, setNeedsIsolation] = useState(false);
-  const [physician, setPhysician] = useState('Dr. Julian Sterling');
+  const [physician, setPhysician] = useState('Dr. Siddharth Menon');
   const [phone, setPhone] = useState('+1 (555) 482-9910');
 
   // Edit form fields

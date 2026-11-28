@@ -116,6 +116,8 @@ export interface WaitingQueueItem {
   notes: string;
 }
 
+export type AllocationPolicyMode = 'clinical' | 'strict' | 'surge';
+
 export interface AdmissionRecord {
   id: string;
   patientId: string;
@@ -128,7 +130,7 @@ export interface AdmissionRecord {
   acuity: AcuityLevel;
   admittedAt: string;
   admittedBy: string;
-  status: 'Active' | 'Completed';
+  status: 'Active' | 'Completed' | 'Transferred';
 }
 
 export interface DischargeRecord {

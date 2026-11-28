@@ -11,6 +11,8 @@ import {
   X,
   Activity,
   AlertTriangle,
+  Siren,
+  CheckCircle2,
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useHospital } from '../context/HospitalContext';
@@ -19,8 +21,13 @@ import { AccessDeniedPanel } from '../components/common/LuxeMedicalArtwork';
 import { AcuityLevel, WardType } from '../types/hospital';
 
 export const WaitingList: React.FC = () => {
-  const { waitingQueue, wards, registerPatient, getRecommendedBedsForPatient } =
-    useHospital();
+  const {
+    waitingQueue,
+    wards,
+    registerPatient,
+    simulateEmergencySurge,
+    getRecommendedBedsForPatient,
+  } = useHospital();
   const { currentUser, hasPermission, isWardAssigned } = useAuth();
   const navigate = useNavigate();
 
@@ -34,6 +41,7 @@ export const WaitingList: React.FC = () => {
   const [acuityFilter, setAcuityFilter] = useState<'ALL' | AcuityLevel>('ALL');
   const [wardFilter, setWardFilter] = useState<'ALL' | WardType>('ALL');
   const [showAddModal, setShowAddModal] = useState(false);
+  const [surgeBanner, setSurgeBanner] = useState<string | null>(null);
 
   // Quick Add Queue Patient Form
   const [name, setName] = useState('');
@@ -45,7 +53,7 @@ export const WaitingList: React.FC = () => {
   const [requiredWardType, setRequiredWardType] = useState<WardType>('ICU');
   const [needsVentilator, setNeedsVentilator] = useState(true);
   const [needsIsolation, setNeedsIsolation] = useState(false);
-  const [attendingPhysician, setAttendingPhysician] = useState('Dr. Helena Vance');
+  const [attendingPhysician, setAttendingPhysician] = useState('Dr. Elena Vance');
   const [contactPhone, setContactPhone] = useState('+1 (555) 790-2210');
 
   const assignedWardTypes = useMemo(() => {
@@ -152,13 +160,28 @@ export const WaitingList: React.FC = () => {
 
         <div className="flex flex-wrap items-center gap-2.5">
           {canCreate && (
-            <button
-              onClick={() => setShowAddModal(true)}
-              className="inline-flex items-center gap-2 rounded-xl bg-white/10 hover:bg-white/15 border border-white/20 px-4 py-2.5 text-xs font-semibold text-white transition-all cursor-pointer"
-            >
-              <Plus className="h-4 w-4 text-[#619BFF]" />
-              <span>Enqueue Patient</span>
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  const items = simulateEmergencySurge();
+                  setSurgeBanner(
+                    `Emergency Triage Surge simulated: ${items.length} mixed-acuity emergency arrivals added and ranked by clinical priority.`
+                  );
+                }}
+                className="inline-flex items-center gap-2 rounded-xl bg-[#D94E43] hover:bg-[#B83227] px-4 py-2.5 text-xs font-semibold text-white shadow-md transition-all cursor-pointer"
+              >
+                <Siren className="h-4 w-4" />
+                <span>Simulate Emergency Surge</span>
+              </button>
+              <button
+                onClick={() => setShowAddModal(true)}
+                className="inline-flex items-center gap-2 rounded-xl bg-white/10 hover:bg-white/15 border border-white/20 px-4 py-2.5 text-xs font-semibold text-white transition-all cursor-pointer"
+              >
+                <Plus className="h-4 w-4 text-[#619BFF]" />
+                <span>Enqueue Patient</span>
+              </button>
+            </>
           )}
           {canAllocate && (
             <button
@@ -171,6 +194,22 @@ export const WaitingList: React.FC = () => {
           )}
         </div>
       </div>
+
+      {surgeBanner && (
+        <div className="rounded-2xl bg-[#FFE3D9]/70 border border-[#FF8278]/50 px-5 py-3 flex items-center justify-between gap-3 text-xs text-[#252D43]">
+          <div className="flex items-center gap-2 font-semibold">
+            <CheckCircle2 className="h-4 w-4 text-[#D94E43] shrink-0" />
+            <span>{surgeBanner}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setSurgeBanner(null)}
+            className="text-[11px] font-bold text-[#C03C32] hover:underline cursor-pointer"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
 
       {/* Summary Strips */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
@@ -440,7 +479,7 @@ export const WaitingList: React.FC = () => {
                     required
                     value={name}
                     onChange={(e) => setName(e.target.value)}
-                    placeholder="e.g., Arthur Pendelton"
+                    placeholder="e.g., Gaurav Bansal"
                     className="w-full rounded-xl bg-[#F4F7FC] border border-[#D5E0F2] px-3 py-2 text-xs text-[#252D43]"
                   />
                 </div>

@@ -390,7 +390,7 @@ export const DoctorManagement: React.FC = () => {
                     type="text"
                     value={name}
                     onChange={(e) => setName(e.target.value)}
-                    placeholder="e.g., Dr. Sophia Al-Mansoor"
+                    placeholder="e.g., Dr. Samira Al-Hashimi"
                     className="w-full rounded-xl border border-[#D5E0F2] bg-[#E9EFF8]/60 px-3 py-2"
                     required
                   />

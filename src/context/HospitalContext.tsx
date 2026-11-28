@@ -2,6 +2,7 @@ import React, { createContext, useContext, useState, useEffect, useCallback } fr
 import {
   AcuityLevel,
   AdmissionRecord,
+  AllocationPolicyMode,
   AppointmentStatus,
   BedStatus,
   DischargeRecord,
@@ -39,7 +40,7 @@ import {
 } from '../services/hospitalDemoData';
 import { useAuth } from './AuthContext';
 
-const HOSPITAL_STORAGE_KEY = 'blossom_care_hospital_hms_state_v2';
+const HOSPITAL_STORAGE_KEY = 'blossom_care_hospital_hms_state_v3';
 
 interface HospitalContextType {
   wards: HospitalWard[];
@@ -81,7 +82,20 @@ interface HospitalContextType {
       >
     >
   ) => void;
-  allocateBedToPatient: (patientId: string, bedId: string) => boolean;
+  allocateBedToPatient: (
+    patientId: string,
+    bedId: string,
+    policyMode?: AllocationPolicyMode
+  ) => boolean;
+  transferPatientBed: (
+    patientId: string,
+    targetBedId: string,
+    transferReason?: string,
+    postSourceStatus?: 'Cleaning' | 'Available'
+  ) => { ok: boolean; error?: string };
+  simulateEmergencySurge: () => WaitingQueueItem[];
+  allocationPolicyMode: AllocationPolicyMode;
+  setAllocationPolicyMode: (mode: AllocationPolicyMode) => void;
   updateBedStatus: (bedId: string, newStatus: BedStatus) => void;
   addNewBed: (input: {
     bedNumber: string;
@@ -136,11 +150,14 @@ interface HospitalContextType {
     severity?: HospitalAuditLog['severity']
   ) => void;
   resetHospitalDemoData: () => void;
-  getRecommendedBedsForPatient: (patient: {
-    requiredWardType: WardType;
-    needsVentilator: boolean;
-    needsIsolation: boolean;
-  }) => HospitalBed[];
+  getRecommendedBedsForPatient: (
+    patient: {
+      requiredWardType: WardType;
+      needsVentilator: boolean;
+      needsIsolation: boolean;
+    },
+    policyMode?: AllocationPolicyMode
+  ) => HospitalBed[];
 }
 
 const HospitalContext = createContext<HospitalContextType | undefined>(undefined);
@@ -238,6 +255,8 @@ export const HospitalProvider: React.FC<{ children: React.ReactNode }> = ({
   );
   const [facilitySettings, setFacilitySettings] =
     useState<HospitalFacilitySettings>(initial.facilitySettings);
+  const [allocationPolicyMode, setAllocationPolicyMode] =
+    useState<AllocationPolicyMode>('clinical');
 
   useEffect(() => {
     try {
@@ -427,35 +446,64 @@ export const HospitalProvider: React.FC<{ children: React.ReactNode }> = ({
   );
 
   const getRecommendedBedsForPatient = useCallback(
-    (patient: {
-      requiredWardType: WardType;
-      needsVentilator: boolean;
-      needsIsolation: boolean;
-    }): HospitalBed[] => {
+    (
+      patient: {
+        requiredWardType: WardType;
+        needsVentilator: boolean;
+        needsIsolation: boolean;
+      },
+      policyMode?: AllocationPolicyMode
+    ): HospitalBed[] => {
+      const mode = policyMode || allocationPolicyMode;
       const availableBeds = beds.filter((b) => b.status === 'Available');
-      return [...availableBeds].sort((a, b) => {
-        let scoreA = 0;
-        let scoreB = 0;
-        if (a.wardType === patient.requiredWardType) scoreA += 50;
-        if (b.wardType === patient.requiredWardType) scoreB += 50;
-        if (patient.needsVentilator && a.hasVentilator) scoreA += 25;
-        if (patient.needsVentilator && b.hasVentilator) scoreB += 25;
-        if (patient.needsIsolation && a.isolationCapable) scoreA += 20;
-        if (patient.needsIsolation && b.isolationCapable) scoreB += 20;
-        return scoreB - scoreA;
-      });
+
+      const scoreBed = (bed: HospitalBed): number => {
+        let score = 0;
+        if (bed.wardType === patient.requiredWardType) score += 50;
+        if (patient.needsVentilator && bed.hasVentilator) score += 25;
+        if (patient.needsIsolation && bed.isolationCapable) score += 20;
+
+        if (mode === 'strict') {
+          if (bed.wardType !== patient.requiredWardType) score -= 40;
+          if (patient.needsVentilator && !bed.hasVentilator) score -= 60;
+          if (patient.needsIsolation && !bed.isolationCapable) score -= 45;
+          if (bed.wardType === patient.requiredWardType) score += 5;
+        } else if (mode === 'surge') {
+          if (bed.wardType === patient.requiredWardType) score += 10;
+          else if (bed.hasTelemetryMonitor) score += 15;
+          if (patient.needsVentilator && !bed.hasVentilator) score -= 50;
+        }
+        return score;
+      };
+
+      const filtered =
+        mode === 'strict'
+          ? availableBeds.filter((b) => {
+              if (patient.needsVentilator && !b.hasVentilator) return false;
+              if (patient.needsIsolation && !b.isolationCapable) return false;
+              return b.wardType === patient.requiredWardType;
+            })
+          : availableBeds;
+
+      const pool = filtered.length > 0 || mode === 'strict' ? filtered : availableBeds;
+      return [...pool].sort((a, b) => scoreBed(b) - scoreBed(a));
     },
-    [beds]
+    [beds, allocationPolicyMode]
   );
 
   const allocateBedToPatient = useCallback(
-    (patientId: string, bedId: string): boolean => {
+    (
+      patientId: string,
+      bedId: string,
+      policyMode?: AllocationPolicyMode
+    ): boolean => {
       const targetPatient = patients.find((p) => p.id === patientId);
       const targetBed = beds.find((b) => b.id === bedId);
       if (!targetPatient || !targetBed || targetBed.status !== 'Available') {
         return false;
       }
 
+      const activePolicy = policyMode || allocationPolicyMode;
       const timestamp = new Date().toISOString().slice(0, 16).replace('T', ' ');
 
       setBeds((prev) =>
@@ -500,21 +548,234 @@ export const HospitalProvider: React.FC<{ children: React.ReactNode }> = ({
         diagnosis: targetPatient.diagnosis,
         acuity: targetPatient.acuity,
         admittedAt: timestamp,
-        admittedBy: currentUser?.name || 'Admissions Desk',
+        admittedBy: `${currentUser?.name || 'Admissions Desk'} (${activePolicy.toUpperCase()})`,
         status: 'Active',
       };
       setAdmissions((prev) => [newAdm, ...prev]);
 
       addAuditLog(
         'Allocation',
-        `Allocated bed ${targetBed.bedNumber} (${targetBed.wardName}) to ${targetPatient.name} (${targetPatient.mrn}).`,
+        `Allocated bed ${targetBed.bedNumber} (${targetBed.wardName}) to ${targetPatient.name} (${targetPatient.mrn}) under [${activePolicy.toUpperCase()}] strategy.`,
         targetPatient.acuity === 'Critical' ? 'Urgent' : 'Elevated'
       );
 
       return true;
     },
+    [patients, beds, currentUser, addAuditLog, allocationPolicyMode]
+  );
+
+  const transferPatientBed = useCallback(
+    (
+      patientId: string,
+      targetBedId: string,
+      transferReason = 'Clinical Step-Down / Acuity Reassignment',
+      postSourceStatus: 'Cleaning' | 'Available' = 'Cleaning'
+    ): { ok: boolean; error?: string } => {
+      const targetPatient = patients.find((p) => p.id === patientId);
+      if (!targetPatient || targetPatient.status !== 'Admitted' || !targetPatient.assignedBedId) {
+        return { ok: false, error: 'Patient is not currently admitted to a bed.' };
+      }
+      const sourceBed = beds.find((b) => b.id === targetPatient.assignedBedId);
+      const targetBed = beds.find((b) => b.id === targetBedId);
+      if (!targetBed) {
+        return { ok: false, error: 'Destination hospital bed was not found.' };
+      }
+      if (sourceBed && sourceBed.id === targetBed.id) {
+        return { ok: false, error: 'Destination bed must differ from the current bed.' };
+      }
+      if (targetBed.status !== 'Available') {
+        return { ok: false, error: `Bed ${targetBed.bedNumber} is currently ${targetBed.status}.` };
+      }
+
+      const timestamp = new Date().toISOString().slice(0, 16).replace('T', ' ');
+      const cleanReason = transferReason.trim() || 'Clinical Step-Down / Acuity Reassignment';
+
+      setBeds((prev) =>
+        prev.map((b) => {
+          if (sourceBed && b.id === sourceBed.id) {
+            return {
+              ...b,
+              status: postSourceStatus,
+              patientId: undefined,
+              patientName: undefined,
+              admittedAt: undefined,
+            };
+          }
+          if (b.id === targetBed.id) {
+            return {
+              ...b,
+              status: 'Occupied',
+              patientId: targetPatient.id,
+              patientName: targetPatient.name,
+              admittedAt: timestamp,
+            };
+          }
+          return b;
+        })
+      );
+
+      setPatients((prev) =>
+        prev.map((p) =>
+          p.id === patientId
+            ? {
+                ...p,
+                assignedBedId: targetBed.id,
+                assignedWardName: targetBed.wardName,
+              }
+            : p
+        )
+      );
+
+      const newAdm: AdmissionRecord = {
+        id: `ADM-${Math.floor(710 + Math.random() * 289)}`,
+        patientId: targetPatient.id,
+        patientName: targetPatient.name,
+        mrn: targetPatient.mrn,
+        bedId: targetBed.id,
+        wardName: targetBed.wardName,
+        attendingPhysician: targetPatient.attendingPhysician,
+        diagnosis: `${targetPatient.diagnosis} · Transfer: ${cleanReason}`,
+        acuity: targetPatient.acuity,
+        admittedAt: timestamp,
+        admittedBy: `${currentUser?.name || 'Clinical Coordinator'} (Transfer)`,
+        status: 'Active',
+      };
+
+      setAdmissions((prev) => [
+        newAdm,
+        ...prev.map((adm) =>
+          adm.patientId === patientId && adm.status === 'Active'
+            ? { ...adm, status: 'Transferred' as const }
+            : adm
+        ),
+      ]);
+
+      addAuditLog(
+        'Allocation',
+        `Transferred ${targetPatient.name} (${targetPatient.mrn}) from ${sourceBed?.bedNumber || targetPatient.assignedBedId} (${postSourceStatus}) to ${targetBed.bedNumber} (${targetBed.wardName}). Reason: ${cleanReason}`,
+        targetPatient.acuity === 'Critical' ? 'Urgent' : 'Elevated'
+      );
+
+      return { ok: true };
+    },
     [patients, beds, currentUser, addAuditLog]
   );
+
+  const simulateEmergencySurge = useCallback((): WaitingQueueItem[] => {
+    const baseNum = Math.floor(2000 + Math.random() * 6500);
+    const today = new Date().toISOString().slice(0, 10);
+    const nowTime = new Date().toLocaleTimeString('en-US', {
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    });
+
+    const surgeSpecs: Array<{
+      name: string;
+      age: number;
+      gender: 'Male' | 'Female';
+      bloodGroup: string;
+      diagnosis: string;
+      acuity: AcuityLevel;
+      priorityScore: number;
+      requiredWardType: WardType;
+      needsVentilator: boolean;
+      needsIsolation: boolean;
+      attendingPhysician: string;
+      vitals: PatientRecord['vitals'];
+    }> = [
+      {
+        name: `Vikramaditya Sen (ED Trauma #${baseNum % 100})`,
+        age: 64,
+        gender: 'Male',
+        bloodGroup: 'O-',
+        diagnosis: 'Acute Hypoxemic Respiratory Distress & Polytrauma',
+        acuity: 'Critical',
+        priorityScore: 98,
+        requiredWardType: 'ICU',
+        needsVentilator: true,
+        needsIsolation: false,
+        attendingPhysician: 'Dr. Elena Vance',
+        vitals: { heartRate: 132, spo2: 86, bp: '88/54', tempC: 38.4 },
+      },
+      {
+        name: `Shruti Venkataraman`,
+        age: 57,
+        gender: 'Female',
+        bloodGroup: 'A+',
+        diagnosis: 'Non-ST-Elevation Myocardial Infarction (NSTEMI)',
+        acuity: 'High',
+        priorityScore: 86,
+        requiredWardType: 'Cardiac',
+        needsVentilator: false,
+        needsIsolation: false,
+        attendingPhysician: 'Dr. Siddharth Menon',
+        vitals: { heartRate: 114, spo2: 93, bp: '158/94', tempC: 37.1 },
+      },
+      {
+        name: `Daniel Alvarez`,
+        age: 42,
+        gender: 'Male',
+        bloodGroup: 'B+',
+        diagnosis: 'Compound Tibial Fracture — Urgent Surgical Stabilization',
+        acuity: 'Moderate',
+        priorityScore: 64,
+        requiredWardType: 'Surgical',
+        needsVentilator: false,
+        needsIsolation: false,
+        attendingPhysician: 'Dr. Kabir Verma',
+        vitals: { heartRate: 96, spo2: 97, bp: '130/82', tempC: 36.9 },
+      },
+    ];
+
+    const newPatients: PatientRecord[] = surgeSpecs.map((spec, idx) => ({
+      id: `PAT-SRG-${baseNum + idx}`,
+      mrn: `MRN-${90100 + ((baseNum + idx) % 8900)}`,
+      name: spec.name,
+      age: spec.age,
+      gender: spec.gender,
+      bloodGroup: spec.bloodGroup,
+      diagnosis: spec.diagnosis,
+      acuity: spec.acuity,
+      requiredWardType: spec.requiredWardType,
+      needsVentilator: spec.needsVentilator,
+      needsIsolation: spec.needsIsolation,
+      status: 'Waiting',
+      attendingPhysician: spec.attendingPhysician,
+      admissionDate: today,
+      contactPhone: '+1 (555) 911-0400',
+      vitals: spec.vitals,
+    }));
+
+    const newQueueItems: WaitingQueueItem[] = newPatients.map((pat, idx) => ({
+      id: `WL-SRG-${baseNum + idx}`,
+      patientId: pat.id,
+      patientName: pat.name,
+      age: pat.age,
+      diagnosis: pat.diagnosis,
+      acuity: pat.acuity,
+      priorityScore: surgeSpecs[idx].priorityScore,
+      requiredWardType: pat.requiredWardType,
+      needsVentilator: pat.needsVentilator,
+      needsIsolation: pat.needsIsolation,
+      requestedAt: nowTime,
+      requestingDoctor: pat.attendingPhysician,
+      notes: 'Simulated Emergency Surge Intake — Priority Triage Active.',
+    }));
+
+    setPatients((prev) => [...newPatients, ...prev]);
+    setWaitingQueue((prev) =>
+      [...newQueueItems, ...prev].sort((a, b) => b.priorityScore - a.priorityScore)
+    );
+
+    addAuditLog(
+      'Admission',
+      `Emergency Triage Surge triggered: enqueued 3 mixed-acuity trauma/cardiac cases (ICU Ventilator Critical, Cardiac High, Surgical Moderate).`,
+      'Urgent'
+    );
+
+    return newQueueItems;
+  }, [addAuditLog]);
 
   const updateBedStatus = useCallback(
     (bedId: string, newStatus: BedStatus) => {
@@ -964,6 +1225,10 @@ export const HospitalProvider: React.FC<{ children: React.ReactNode }> = ({
         registerPatient,
         updatePatient,
         allocateBedToPatient,
+        transferPatientBed,
+        simulateEmergencySurge,
+        allocationPolicyMode,
+        setAllocationPolicyMode,
         updateBedStatus,
         addNewBed,
         addWard,

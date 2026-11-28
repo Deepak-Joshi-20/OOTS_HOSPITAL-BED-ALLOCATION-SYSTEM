@@ -364,7 +364,7 @@ export const StaffManagement: React.FC = () => {
                   required
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  placeholder="e.g., Dr. Julian Bashir"
+                  placeholder="e.g., Dr. Siddharth Menon"
                   className="w-full rounded-xl bg-[#F4F7FC] border border-[#D5E0F2] px-3.5 py-2 text-xs text-[#252D43]"
                 />
               </div>
@@ -378,7 +378,7 @@ export const StaffManagement: React.FC = () => {
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder="j.bashir@luxemedical.org"
+                  placeholder="s.menon@aurelia-hospital.org"
                   className="w-full rounded-xl bg-[#F4F7FC] border border-[#D5E0F2] px-3.5 py-2 text-xs text-[#252D43]"
                 />
               </div>

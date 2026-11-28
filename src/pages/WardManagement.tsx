@@ -34,7 +34,7 @@ export const WardManagement: React.FC = () => {
   const [type, setType] = useState<WardType>('General');
   const [floor, setFloor] = useState('Level 3');
   const [wing, setWing] = useState('North Wing');
-  const [headNurse, setHeadNurse] = useState('Elena Rostova, RN');
+  const [headNurse, setHeadNurse] = useState('Ananya Iyer, RN');
   const [capacity, setCapacity] = useState(8);
 
   const handleAddWard = (e: React.FormEvent) => {

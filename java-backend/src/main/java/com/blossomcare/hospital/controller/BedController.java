@@ -40,8 +40,11 @@ public class BedController {
     }
 
     @GetMapping("/recommendations/{patientId}")
-    public List<Map<String, Object>> getRecommendedBeds(@PathVariable String patientId) {
-        return allocationService.getRecommendedBedsForPatient(patientId).stream()
+    public List<Map<String, Object>> getRecommendedBeds(
+            @PathVariable String patientId,
+            @org.springframework.web.bind.annotation.RequestParam(defaultValue = "clinical") String policy
+    ) {
+        return allocationService.getRecommendedBedsForPatient(patientId, policy).stream()
                 .map(mapper::toBedMap)
                 .toList();
     }

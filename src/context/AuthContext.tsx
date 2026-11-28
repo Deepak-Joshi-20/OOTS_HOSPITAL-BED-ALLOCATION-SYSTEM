@@ -11,8 +11,8 @@ import {
   ROLE_DEFAULT_WARDS,
 } from '../services/hospitalDemoData';
 
-const STAFF_STORAGE_KEY = 'blossom_care_staff_accounts_v2';
-const SESSION_STORAGE_KEY = 'blossom_care_active_session_v2';
+const STAFF_STORAGE_KEY = 'blossom_care_staff_accounts_v3';
+const SESSION_STORAGE_KEY = 'blossom_care_active_session_v3';
 
 interface AuthSessionToken {
   staffId: string;

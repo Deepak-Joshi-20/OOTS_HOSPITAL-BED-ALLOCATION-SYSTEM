@@ -83,6 +83,11 @@ public class Admission {
         this.dischargedAt = (dischargeTime != null) ? dischargeTime : LocalDateTime.now();
     }
 
+    public void markTransferred(LocalDateTime transferTime) {
+        this.state = AdmissionState.TRANSFERRED;
+        this.dischargedAt = (transferTime != null) ? transferTime : LocalDateTime.now();
+    }
+
     public String getAdmissionId() {
         return admissionId;
     }

@@ -57,9 +57,9 @@ public class Main {
         System.out.println("[STEP 2] Registering Incoming Triage Patients into Priority Waiting Queue...");
         LocalDateTime baseTime = LocalDateTime.of(2026, 11, 1, 8, 0);
 
-        Patient harold = new Patient(
+        Patient gaurav = new Patient(
                 "PAT-107",
-                "Harold Chen-Sterling",
+                "Gaurav Bansal",
                 69,
                 "Male",
                 "B+",
@@ -74,9 +74,9 @@ public class Main {
                 new VitalSigns(126, 88, "88/54", 39.1)
         );
 
-        Patient miriam = new Patient(
+        Patient neha = new Patient(
                 "PAT-108",
-                "Miriam Goldstein",
+                "Neha Chawla",
                 74,
                 "Female",
                 "A+",
@@ -85,15 +85,15 @@ public class Main {
                 WardType.CARDIAC,
                 false,
                 false,
-                "Dr. Marcus Sterling",
+                "Dr. Siddharth Menon",
                 "+1 (555) 391-7742",
                 "Continuous 12-lead cardiac telemetry required.",
                 new VitalSigns(114, 94, "158/96", 37.0)
         );
 
-        Patient evelynTieBreakerSecond = new Patient(
+        Patient tieBreakerSecond = new Patient(
                 "PAT-109",
-                "Lucas Vance-Moreau",
+                "Karthik Subramanian",
                 64,
                 "Male",
                 "O-",
@@ -102,15 +102,15 @@ public class Main {
                 WardType.CARDIAC,
                 false,
                 false,
-                "Dr. Marcus Sterling",
+                "Dr. Siddharth Menon",
                 "+1 (555) 488-1209",
-                "Arrived 15 minutes after Miriam Goldstein with identical High acuity score.",
+                "Arrived 15 minutes after Neha Chawla with identical High acuity score.",
                 new VitalSigns(102, 95, "148/90", 36.9)
         );
 
-        Patient devon = new Patient(
+        Patient deepak = new Patient(
                 "PAT-110",
-                "Devon Brooks",
+                "Deepak Chauhan",
                 41,
                 "Male",
                 "O+",
@@ -119,15 +119,15 @@ public class Main {
                 WardType.SURGICAL,
                 false,
                 false,
-                "Dr. Sophia Al-Mansoor",
+                "Dr. Kabir Verma",
                 "+1 (555) 602-3310",
                 "Post-op surgical monitoring.",
                 new VitalSigns(84, 98, "124/80", 37.2)
         );
 
-        Patient ananya = new Patient(
+        Patient amrita = new Patient(
                 "PAT-111",
-                "Ananya Chatterjee",
+                "Amrita Sengupta",
                 29,
                 "Female",
                 "AB+",
@@ -136,18 +136,18 @@ public class Main {
                 WardType.GENERAL,
                 false,
                 false,
-                "Dr. Priya Nair",
+                "Dr. Nisha Krishnan",
                 "+1 (555) 719-4401",
                 "IV fluid hydration in General Medicine ward.",
                 new VitalSigns(78, 99, "116/74", 36.8)
         );
 
         // Register in non-priority order to demonstrate automatic priority + FIFO sorting
-        service.registerPatientForAdmission(ananya, baseTime.plusMinutes(5), false, "", "Nurse Clara Oswald");
-        service.registerPatientForAdmission(miriam, baseTime.plusMinutes(10), false, "", "Nurse Clara Oswald");
-        service.registerPatientForAdmission(evelynTieBreakerSecond, baseTime.plusMinutes(25), false, "", "Nurse Clara Oswald");
-        service.registerPatientForAdmission(harold, baseTime.plusMinutes(30), false, "", "Dr. Elena Vance");
-        service.registerPatientForAdmission(devon, baseTime.plusMinutes(20), false, "", "Nurse Clara Oswald");
+        service.registerPatientForAdmission(amrita, baseTime.plusMinutes(5), false, "", "Nurse Wei-Lin Tan");
+        service.registerPatientForAdmission(neha, baseTime.plusMinutes(10), false, "", "Nurse Wei-Lin Tan");
+        service.registerPatientForAdmission(tieBreakerSecond, baseTime.plusMinutes(25), false, "", "Nurse Wei-Lin Tan");
+        service.registerPatientForAdmission(gaurav, baseTime.plusMinutes(30), false, "", "Dr. Elena Vance");
+        service.registerPatientForAdmission(deepak, baseTime.plusMinutes(20), false, "", "Nurse Wei-Lin Tan");
 
         System.out.println("\n--- Priority-Ordered Waiting Queue (Descending Priority Score + FIFO Arrival Tie-Breaking) ---");
         List<AllocationRequest> queue = service.getPriorityOrderedWaitingQueue();
@@ -162,15 +162,15 @@ public class Main {
         // -----------------------------------------------------------------------------------------
         // STEP 3: Candidate Bed Suitability Ranking for Critical ICU Patient
         // -----------------------------------------------------------------------------------------
-        System.out.println("\n[STEP 3] Evaluating Polymorphic Bed Suitability Scores for Critical Patient: " + harold.getName());
-        List<Bed> rankedBedsForHarold = service.getRecommendedBedsForPatient(harold.getId());
-        for (int i = 0; i < Math.min(4, rankedBedsForHarold.size()); i++) {
-            Bed candidate = rankedBedsForHarold.get(i);
-            int score = candidate.calculateSuitabilityScore(harold);
+        System.out.println("\n[STEP 3] Evaluating Polymorphic Bed Suitability Scores for Critical Patient: " + gaurav.getName());
+        List<Bed> rankedBedsForPatient = service.getRecommendedBedsForPatient(gaurav.getId());
+        for (int i = 0; i < Math.min(4, rankedBedsForPatient.size()); i++) {
+            Bed candidate = rankedBedsForPatient.get(i);
+            int score = candidate.calculateSuitabilityScore(gaurav);
             System.out.printf("  Candidate #%d: %-8s (%-26s) | Category: %-28s | Vent: %-5s | Iso: %-5s | Suitability Score: %3d pts | Suitable: %s%n",
                     (i + 1), candidate.getBedNumber(), candidate.getWardName(),
                     candidate.getBedCategory(), candidate.isHasVentilator(),
-                    candidate.isIsolationCapable(), score, candidate.isSuitableFor(harold));
+                    candidate.isIsolationCapable(), score, candidate.isSuitableFor(gaurav));
         }
 
         // -----------------------------------------------------------------------------------------
@@ -178,15 +178,15 @@ public class Main {
         // -----------------------------------------------------------------------------------------
         System.out.println("\n[STEP 4] Demonstrating Clinical Safety Guards & Exception Handling...");
         try {
-            System.out.println("  -> Attempting to allocate Critical ICU patient Harold Chen-Sterling to General Bed GEN-401 without override...");
-            service.allocateBed(harold.getId(), "GEN-401");
+            System.out.println("  -> Attempting to allocate Critical ICU patient Gaurav Bansal to General Bed GEN-401 without override...");
+            service.allocateBed(gaurav.getId(), "GEN-401");
         } catch (InvalidAllocationRequestException ex) {
             System.out.println("  [BLOCKED AS EXPECTED - InvalidAllocationRequestException]: " + ex.getMessage());
         }
 
         try {
             System.out.println("  -> Attempting to allocate patient to already OCCUPIED bed ICU-101...");
-            service.allocateBed(harold.getId(), "ICU-101");
+            service.allocateBed(gaurav.getId(), "ICU-101");
         } catch (BedUnavailableException ex) {
             System.out.println("  [BLOCKED AS EXPECTED - BedUnavailableException]: " + ex.getMessage());
         }
@@ -208,7 +208,7 @@ public class Main {
         // -----------------------------------------------------------------------------------------
         System.out.println("\n[STEP 6] Demonstrating Authorized Staff Override Allocation...");
         Admission overrideAdmission = service.allocateBed(
-                ananya.getId(),
+                amrita.getId(),
                 "SURG-302",
                 StaffRole.ADMINISTRATOR,
                 "Dr. Elena Vance",
@@ -222,7 +222,7 @@ public class Main {
         // -----------------------------------------------------------------------------------------
         System.out.println("\n[STEP 7] Executing Patient Discharge & Environmental Sanitization Turnaround...");
         DischargeRecord discharge = service.dischargePatient(
-                "PAT-101", // Arthur Pendelton (pre-admitted in ICU-101)
+                "PAT-101", // Prakash Verma (pre-admitted in ICU-101)
                 DischargeOutcome.TRANSFERRED_REHAB,
                 BedStatus.CLEANING,
                 "Dr. Elena Vance",
@@ -264,22 +264,22 @@ public class Main {
     ) {
         // 1. Wards
         Ward icuWard = new Ward("WARD-ICU", "Blossom Intensive Care Unit", WardType.ICU, 1,
-                "North Pavilion", "Charge Nurse Hannah Abbott", "Ext. 4101",
+                "North Pavilion", "Charge Nurse Ananya Iyer", "Ext. 4101",
                 "High-acuity critical care unit with invasive monitoring and mechanical ventilation.");
         Ward cardiacWard = new Ward("WARD-CARD", "Rosewood Cardiac Telemetry Ward", WardType.CARDIAC, 2,
-                "East Pavilion", "Charge Nurse Julian Bashir", "Ext. 4201",
+                "East Pavilion", "Charge Nurse Wei-Lin Tan", "Ext. 4201",
                 "Continuous 12-lead cardiac telemetry and coronary care step-down unit.");
         Ward surgicalWard = new Ward("WARD-SURG", "Magnolia Surgical Recovery Suite", WardType.SURGICAL, 3,
-                "West Pavilion", "Charge Nurse Christine Chapel", "Ext. 4301",
+                "West Pavilion", "Charge Nurse Beatriz Morales", "Ext. 4301",
                 "Post-operative surgical recovery and wound care ward.");
         Ward generalWard = new Ward("WARD-GEN", "Lotus Acute Internal Medicine", WardType.GENERAL, 4,
-                "South Pavilion", "Charge Nurse Rory Williams", "Ext. 4401",
+                "South Pavilion", "Charge Nurse Tunde Adeyemi", "Ext. 4401",
                 "General inpatient internal medicine and diagnostic observation.");
         Ward pediatricWard = new Ward("WARD-PED", "Starlight Pediatric Care Unit", WardType.PEDIATRICS, 5,
-                "Children's Wing", "Charge Nurse Carla Espinosa", "Ext. 4501",
+                "Children's Wing", "Charge Nurse Fatima Zahra", "Ext. 4501",
                 "Family-centered pediatric inpatient care.");
         Ward maternityWard = new Ward("WARD-MAT", "Serenity Blossom Maternity Suite", WardType.MATERNITY, 6,
-                "Garden Wing", "Charge Nurse Callie Torres", "Ext. 4601",
+                "Garden Wing", "Charge Nurse Nolan Gallagher", "Ext. 4601",
                 "Labor, delivery, and postpartum maternal-fetal care.");
 
         service.registerWard(icuWard);
@@ -304,10 +304,10 @@ public class Main {
         service.registerBedInWard("WARD-PED", bedFactory.createBedForWard("BED-PED-501", "PED-501", pediatricWard, BedStatus.AVAILABLE, false, true, false));
         service.registerBedInWard("WARD-MAT", bedFactory.createBedForWard("BED-MAT-601", "MAT-601", maternityWard, BedStatus.AVAILABLE, false, false, false));
 
-        // 4. Pre-admit Arthur Pendelton into ICU-101 to represent active hospital state
-        Patient arthur = new Patient(
+        // 4. Pre-admit Prakash Verma into ICU-101 to represent active hospital state
+        Patient prakash = new Patient(
                 "PAT-101",
-                "Arthur Pendelton",
+                "Prakash Verma",
                 72,
                 "Male",
                 "O+",
@@ -321,7 +321,7 @@ public class Main {
                 "On mechanical ventilation in ICU-101.",
                 new VitalSigns(118, 91, "94/60", 37.6)
         );
-        service.registerPatientForAdmission(arthur, "Dr. Elena Vance");
+        service.registerPatientForAdmission(prakash, "Dr. Elena Vance");
         service.allocateBed("PAT-101", "ICU-101", "Dr. Elena Vance", false, "");
     }
 }

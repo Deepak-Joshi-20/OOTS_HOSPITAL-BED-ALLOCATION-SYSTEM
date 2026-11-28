@@ -22,9 +22,9 @@ export const Admissions: React.FC = () => {
   const isAdmin = currentUser?.role === 'Administrator';
 
   const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'ALL' | 'Active' | 'Completed'>(
-    'ALL'
-  );
+  const [statusFilter, setStatusFilter] = useState<
+    'ALL' | 'Active' | 'Transferred' | 'Completed'
+  >('ALL');
   const [showDirectModal, setShowDirectModal] = useState(false);
 
   // Direct Admission Form
@@ -35,7 +35,7 @@ export const Admissions: React.FC = () => {
   const [diagnosis, setDiagnosis] = useState('');
   const [acuity, setAcuity] = useState<AcuityLevel>('High');
   const [requiredWardType, setRequiredWardType] = useState<WardType>('Cardiac');
-  const [attendingPhysician, setAttendingPhysician] = useState('Dr. Marcus Vance');
+  const [attendingPhysician, setAttendingPhysician] = useState('Dr. Siddharth Menon');
   const [selectedBedId, setSelectedBedId] = useState('');
 
   const availableBeds = useMemo(
@@ -156,8 +156,8 @@ export const Admissions: React.FC = () => {
           />
         </div>
 
-        <div className="flex items-center gap-2">
-          {(['ALL', 'Active', 'Completed'] as const).map((st) => (
+        <div className="flex flex-wrap items-center gap-2">
+          {(['ALL', 'Active', 'Transferred', 'Completed'] as const).map((st) => (
             <button
               key={st}
               onClick={() => setStatusFilter(st)}
@@ -248,6 +248,8 @@ export const Admissions: React.FC = () => {
                       className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
                         adm.status === 'Active'
                           ? 'bg-[#E9EFF8] text-[#4169E1]'
+                          : adm.status === 'Transferred'
+                          ? 'bg-[#FFE3D9] text-[#C03C32]'
                           : 'bg-[#E8E4FF] text-[#6B54C4]'
                       }`}
                     >
@@ -289,7 +291,7 @@ export const Admissions: React.FC = () => {
                     required
                     value={name}
                     onChange={(e) => setName(e.target.value)}
-                    placeholder="e.g., Clara Oswald"
+                    placeholder="e.g., Amrita Sengupta"
                     className="w-full rounded-xl bg-[#F4F7FC] border border-[#D5E0F2] px-3 py-2 text-xs text-[#252D43]"
                   />
                 </div>

@@ -32,4 +32,15 @@ public class ClinicalAuditEventListener {
                 event.dischargeRecord().getReleasedBedNumber(),
                 event.dischargeRecord().getPostDischargeBedStatus());
     }
+
+    @EventListener
+    public void onPatientTransferred(PatientTransferredEvent event) {
+        log.info("[DOMAIN EVENT] PatientTransferredEvent | Patient={} | FromBed={} -> ToBed={} | PrevAdm={} | NewAdm={} | By={}",
+                event.newAdmission().getPatient().getId(),
+                event.releasedSourceBed().getBedNumber(),
+                event.assignedTargetBed().getBedNumber(),
+                event.previousAdmission().getAdmissionId(),
+                event.newAdmission().getAdmissionId(),
+                event.staffActor());
+    }
 }

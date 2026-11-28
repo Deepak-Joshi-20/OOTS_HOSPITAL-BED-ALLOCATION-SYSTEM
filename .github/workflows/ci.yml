@@ -1,0 +1,52 @@
+name: Blossom Care CI (Frontend & Spring Boot 3)
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+
+jobs:
+  frontend-build-and-lint:
+    name: React + TypeScript Lint & Vite Build
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install frontend dependencies
+        run: npm install
+
+      - name: TypeScript type check
+        run: npm run lint
+
+      - name: Production Vite build
+        run: npm run build
+
+  spring-boot-backend-tests:
+    name: Spring Boot 3 & Java 17 Maven Test Suite
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+          cache: 'maven'
+          cache-dependency-path: java-backend/pom.xml
+
+      - name: Make Maven Wrapper executable
+        run: chmod +x java-backend/mvnw
+
+      - name: Run JUnit 5 & Spring Boot MockMvc Integration Tests
+        run: cd java-backend && ./mvnw test

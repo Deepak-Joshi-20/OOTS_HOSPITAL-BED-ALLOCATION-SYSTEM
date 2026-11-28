@@ -57,4 +57,12 @@ public interface BedAllocationPolicy {
      * @return the optimal {@link Bed} wrapped in an {@link Optional}
      */
     Optional<Bed> selectOptimalBed(Patient patient, List<Bed> candidateBeds, boolean staffOverride);
+
+    default AllocationPolicyMode getPolicyMode() {
+        return AllocationPolicyMode.CLINICAL;
+    }
+
+    default String getPolicyDescription() {
+        return getPolicyMode().getDescription();
+    }
 }

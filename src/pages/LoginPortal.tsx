@@ -298,7 +298,7 @@ export const LoginPortal: React.FC = () => {
                 >
                   <div>
                     <div className="text-xs font-bold text-[#3D3440]">
-                      Admission Staff · Marcus Thorne
+                      Admission Staff · Arjun Malhotra
                     </div>
                     <div className="text-[11px] text-[#786675]">
                       Assigned Intake Wings (ICU, Cardiac, Surgical, General) · Triage &amp; Allocation
@@ -316,7 +316,7 @@ export const LoginPortal: React.FC = () => {
                 >
                   <div>
                     <div className="text-xs font-bold text-[#3D3440]">
-                      Ward Staff · Nurse Priya Kapoor
+                      Ward Staff · Nurse Ananya Iyer
                     </div>
                     <div className="text-[11px] text-[#786675]">
                       Assigned: ICU North Only · Bed Status, ICU Patients, Equipment &amp; Discharges
@@ -627,7 +627,7 @@ export const LoginPortal: React.FC = () => {
               >
                 <div>
                   <div className="text-xs font-bold text-white">
-                    Admission Staff · Marcus Thorne
+                    Admission Staff · Arjun Malhotra
                   </div>
                   <div className="text-[11px] text-[#E8E4FF]/70 font-mono">
                     Intake Wings (ICU, Cardiac, Surgical, General) · Triage &amp; Allocation
@@ -645,7 +645,7 @@ export const LoginPortal: React.FC = () => {
               >
                 <div>
                   <div className="text-xs font-bold text-white">
-                    Ward Staff · Nurse Priya Kapoor
+                    Ward Staff · Nurse Ananya Iyer
                   </div>
                   <div className="text-[11px] text-[#E8E4FF]/70 font-mono">
                     ICU North Only · Bed Status, Ward Patients &amp; Discharges
